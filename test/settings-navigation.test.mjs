@@ -126,7 +126,7 @@ test("native settings routing resolves one cached local bus and rejects ambiguit
   let cache = { one: {exports: {bus}}, two: {exports: {same: bus}} };
   const loaded = [];
   const context = vm.createContext({
-    Map, URL, document: {baseURI:"app://-/index.html", querySelectorAll: () => [{src:"https://outside.invalid/script.js"}, {src:"app://-/assets/main.js"}]},
+    Map, Set, URL, document: {baseURI:"app://-/index.html", querySelectorAll: () => [{src:"https://outside.invalid/script.js"}, {src:"app://-/assets/main.js"}]},
     loadModule: async url => { loaded.push(url); return {__webpack_require__: {c:cache}}; },
   });
   vm.runInContext(routine,context);
@@ -136,6 +136,20 @@ test("native settings routing resolves one cached local bus and rejects ambiguit
   cache = { one: {exports: {bus}}, two: {exports: {bus: new Bus()}} };
   await assert.rejects(context.openNativeSettings(),{code:"SETTINGS_NAVIGATION_AMBIGUOUS"});
   assert.equal(sent.length,1);
+  const current = new Bus();
+  const routes = new Set([() => {}]);
+  current.handlers = Object.assign(Object.create(null), { "navigate-to-route": routes });
+  cache = { one: { exports: { current, alias: current } } };
+  assert.equal(await context.openNativeSettings(), true);
+  assert.equal(JSON.stringify(sent[1]),JSON.stringify({type:"navigate-to-route",path:"/settings"}));
+  cache.two = { exports: { bus } };
+  await assert.rejects(context.openNativeSettings(), {code:"SETTINGS_NAVIGATION_AMBIGUOUS"});
+  delete cache.two;
+  routes.clear();
+  assert.equal(await context.openNativeSettings(), false);
+  current.handlers = Object.create({ "navigate-to-route": new Set([() => {}]) });
+  assert.equal(await context.openNativeSettings(), false);
+  assert.equal(sent.length, 2);
   cache = {};
   assert.equal(await context.openNativeSettings(),false);
 });

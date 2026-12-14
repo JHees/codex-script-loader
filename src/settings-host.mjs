@@ -1,4 +1,4 @@
-const SETTINGS_HOST_VERSION = "0.6.4";
+const SETTINGS_HOST_VERSION = "0.6.5";
 
 /*
  * Renderer-only settings host inspired by b-nnett/codex-plusplus.
@@ -11,7 +11,7 @@ function installSettingsHost(version) {
   // Using the approved mark as a mask keeps the sidebar icon aligned with
   // Codex's currentColor-based system settings icons in light and dark themes.
   const loaderBrandMask = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAEYSURBVDhP7dK9K4ZhFMfxj1LkJQMp5CULEjYZFH+ASZn8DwaDyWSRySSLyWgQk1UGYhIZDLIgWQwmyUtXnXJ39eh5PKN8l7vfOdc517nu3+GvUIs21OeJakmNrnCD1jxZLUd4w2ye+C018d3GA2ayfMX04hIDoQ9whjE0ZWfL0oNn7IZewCO6sYFrNGQ1P9KBJ+yEnsI7JkM34xgXaCnUlSS5eYu9Qmwd94WGibRGpzgp/OOSpGe8YLMQm48Ji7HEFu7KNUyM4BUroeuwhg8MRyxd8hkGVcR4FCyFTk9M06xiKHJzWU1ZkhmpcCImSUYt4jAaV8VgOLmPczSiMz/0G7owGnu3jOnYxapJ0/ShHf1hWNrTf775Amv8Ll/zMvAfAAAAAElFTkSuQmCC";
-  const implementationRevision = "settings-footer-15";
+  const implementationRevision = "settings-footer-16";
   const current = runtime.settingsHost;
   if (current?.version === version && current?.implementationRevision === implementationRevision) {
     current.start();
@@ -1967,7 +1967,14 @@ function installSettingsHost(version) {
             const value = entry.exports[key];
             if (!value || typeof value !== "object") continue;
             const handlers = Object.getOwnPropertyDescriptor(value, "handlers")?.value;
-            if (!(handlers instanceof Map) || !handlers.has("navigate-to-route")) continue;
+            if (handlers instanceof Map) {
+              if (!handlers.has("navigate-to-route")) continue;
+            } else {
+              // Current desktop builds store listeners in a null-prototype dictionary.
+              if (!handlers || Object.getPrototypeOf(handlers) !== null) continue;
+              const listeners = Object.getOwnPropertyDescriptor(handlers, "navigate-to-route")?.value;
+              if (!(listeners instanceof Set) || !listeners.size) continue;
+            }
             if (typeof Object.getOwnPropertyDescriptor(Object.getPrototypeOf(value), "dispatchHostMessage")?.value === "function") buses.add(value);
           } catch {}
         }
