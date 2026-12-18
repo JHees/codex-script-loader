@@ -105,7 +105,7 @@ export class UiController {
 
   getUpdateStatus() {
     return {
-      currentVersion: "0.6.5",
+      currentVersion: "0.6.6",
       availableVersion: null,
       state: "idle",
       lastCheckedAt: null,

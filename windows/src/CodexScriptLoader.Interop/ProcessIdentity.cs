@@ -12,16 +12,21 @@ public sealed record PackageProcessTerminationResult(
 public sealed class PackageApplicationProcesses
 {
     private readonly List<int> applicationIds = [];
+    internal Dictionary<int, long> CurrentImageStartTimes { get; } = [];
     public IReadOnlyList<int> ProcessIds => applicationIds;
     public int FamilyCount { get; private set; }
     public int UnresolvedCount { get; private set; }
     public int BlockingCount => applicationIds.Count + UnresolvedCount;
 
-    internal void Observe(int processId, string? processImage, string? applicationImage)
+    internal void Observe(int processId, string? processImage, string? applicationImage, long? currentImageStartTime = null)
     {
         FamilyCount++;
         if (processImage is null || applicationImage is null) UnresolvedCount++;
-        else if (string.Equals(processImage, applicationImage, StringComparison.OrdinalIgnoreCase)) applicationIds.Add(processId);
+        else if (string.Equals(processImage, applicationImage, StringComparison.OrdinalIgnoreCase))
+        {
+            applicationIds.Add(processId);
+            if (currentImageStartTime.HasValue) CurrentImageStartTimes[processId] = currentImageStartTime.Value;
+        }
     }
 }
 
@@ -155,7 +160,10 @@ public static class ProcessIdentity
                 executable = PackageDiscovery.FindApplicationExecutable(fullName, application.ApplicationId);
                 declaredImages.Add(fullName, executable);
             }
-            snapshot.Observe(id, imageName.ToString(), executable);
+            // Read creation time from the same handle used to verify package and executable.
+            var current = string.Equals(fullName, application.PackageFullName, StringComparison.OrdinalIgnoreCase);
+            snapshot.Observe(id, imageName.ToString(), executable,
+                current && GetProcessTimes(handle, out var created, out _, out _, out _) ? created : null);
         });
         return snapshot;
     }
@@ -220,6 +228,9 @@ public static class ProcessIdentity
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern IntPtr OpenProcess(uint access, bool inheritHandle, uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateProcess(IntPtr process, uint exitCode);

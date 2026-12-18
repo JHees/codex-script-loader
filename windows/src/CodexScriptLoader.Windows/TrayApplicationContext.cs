@@ -12,6 +12,7 @@ internal sealed class LoaderApplicationContext : ApplicationContext
     private readonly OnlineUpdateManager updateManager;
     private readonly Control dispatcher = new();
     private DiagnosticsForm? diagnostics;
+    private Form? exitPrompt;
 
     public LoaderApplicationContext(SingleInstanceCoordinator instance, LiveSupervisor supervisor, JsonlLogger logger, string? launcherReadyPipeName, HandoffCandidateOptions? candidate)
     {
@@ -90,6 +91,48 @@ internal sealed class LoaderApplicationContext : ApplicationContext
 
     private void ApplySnapshot(DiagnosticSnapshot snapshot)
     {
+        if (snapshot.State == LoaderState.WaitingForCodexExit)
+        {
+            if (exitPrompt is null)
+            {
+                var chinese = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "zh";
+                exitPrompt = new Form
+                {
+                    Text = "Codex Script Loader",
+                    StartPosition = FormStartPosition.CenterScreen,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    MaximizeBox = false,
+                    ClientSize = new Size(460, 142),
+                    Padding = new Padding(16),
+                };
+                var cancel = new Button
+                {
+                    Text = chinese ? "取消并退出 Loader" : "Cancel and exit Loader",
+                    Dock = DockStyle.Bottom,
+                    Height = 32,
+                };
+                cancel.Click += (_, _) => exitPrompt?.Close();
+                exitPrompt.FormClosed += (_, args) =>
+                {
+                    if (args.CloseReason == CloseReason.UserClosing && supervisor.State == LoaderState.WaitingForCodexExit)
+                        ExitThread();
+                };
+                exitPrompt.Controls.Add(new Label
+                {
+                    Dock = DockStyle.Fill,
+                    Text = chinese
+                        ? "Codex 仍在后台运行。请先保存工作，再右键单击系统托盘中的 Codex 图标，选择“退出”。Loader 会自动重新启动 Codex 并恢复连接。"
+                        : "Codex is still running. Save your work, then right-click the Codex icon in the system tray and choose Quit or Exit. Loader will automatically restart Codex and reconnect.",
+                });
+                exitPrompt.Controls.Add(cancel);
+                exitPrompt.Show();
+            }
+        }
+        else
+        {
+            exitPrompt?.Dispose();
+            exitPrompt = null;
+        }
         if (diagnostics is { IsDisposed: false })
         {
             diagnostics.UpdateSnapshot(snapshot, logger.CurrentPath);
@@ -127,6 +170,15 @@ internal sealed class LoaderApplicationContext : ApplicationContext
 
     private void HandleInstanceCommand(string command)
     {
+        if (supervisor.State == LoaderState.WaitingForCodexExit && exitPrompt is { IsDisposed: false })
+        {
+            if (command != "ReloadScripts")
+            {
+                exitPrompt.WindowState = FormWindowState.Normal;
+                exitPrompt.Activate();
+            }
+            return;
+        }
         if (command == "ReloadScripts")
         {
             _ = ReloadAsync();
@@ -217,6 +269,7 @@ internal sealed class LoaderApplicationContext : ApplicationContext
     protected override void ExitThreadCore()
     {
         supervisor.PackagePickerAsync = null;
+        exitPrompt?.Dispose();
         diagnostics?.Dispose();
         dispatcher.Dispose();
         base.ExitThreadCore();

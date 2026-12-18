@@ -8,6 +8,7 @@ public enum LoaderState
     Degraded,
     Faulted,
     Stopping,
+    WaitingForCodexExit,
 }
 
 public sealed record CdpEndpointIdentity(

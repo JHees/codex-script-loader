@@ -1,3 +1,5 @@
+using CodexScriptLoader.Interop;
+
 namespace CodexScriptLoader.Windows;
 
 /// <summary>
@@ -16,6 +18,8 @@ internal static class ManagedCodexUpdateRecoveryPolicy
     /// <summary>Maximum time spent waiting for a normal window close.</summary>
     internal static readonly TimeSpan UnmanagedCloseTimeout = TimeSpan.FromSeconds(20);
 
+    internal static readonly TimeSpan WindowCloseGrace = TimeSpan.FromSeconds(5);
+
     internal const string RestartingMessage =
         "Codex restarted without restoring the managed connection. Waiting for the desktop app to exit before relaunch.";
 
@@ -27,4 +31,33 @@ internal static class ManagedCodexUpdateRecoveryPolicy
 
     internal static bool ShouldRelaunch(TimeSpan elapsed, int blockingProcessCount, bool takeoverAttempted, bool packageUpgraded) =>
         blockingProcessCount == 0 && (takeoverAttempted || (packageUpgraded && elapsed >= InheritedEndpointWait));
+
+    internal static async Task WaitForStartupExitAsync(Func<CancellationToken, Task<bool>> waitForExit,
+        Action showPrompt, CancellationToken cancellationToken)
+    {
+        if (await waitForExit(cancellationToken).ConfigureAwait(false)) return;
+        showPrompt();
+        while (!await waitForExit(cancellationToken).ConfigureAwait(false))
+            cancellationToken.ThrowIfCancellationRequested();
+    }
+}
+
+// Pin the window owner before WM_CLOSE can hide or destroy its window. A
+// replacement desktop must never inherit an earlier shutdown request.
+internal sealed class UpdatedDesktopExit
+{
+    private ProcessWindowCloser.DesktopProcess? target;
+
+    internal UpdatedDesktopExit(PackageApplicationProcesses processes)
+    {
+        target = ProcessWindowCloser.FindUpdatedDesktop(processes);
+    }
+
+    internal int? TryRequest(TimeSpan sinceClose, PackageApplicationProcesses processes)
+    {
+        if (target is not { } desktop || sinceClose < ManagedCodexUpdateRecoveryPolicy.WindowCloseGrace) return null;
+        target = null;
+        if (sinceClose >= ManagedCodexUpdateRecoveryPolicy.UnmanagedCloseTimeout) return null;
+        return ProcessWindowCloser.RequestUpdateExit(desktop, processes);
+    }
 }

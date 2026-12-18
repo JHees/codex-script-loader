@@ -11,7 +11,10 @@ The package URL comes from [OpenAI's Windows deployment documentation](https://l
 It does not track the separate Codex CLI release feed.
 
 The workflow runs Loader's Node and renderer contract tests, then reads the
-downloaded MSIX and ASAR without installing or executing them. It checks:
+downloaded MSIX without installing or executing it. It scans `webview.asar`
+when present beside `app.asar`. Older packages embed the renderer in
+`app.asar`. The report identifies the archive scanned. The checker verifies
+the following signals.
 
 - The expected package name, primary application ID and executable entry.
 - The renderer HTML entry and composer editor/controller/task-identity markers.
@@ -55,7 +58,8 @@ feature changes require a separate real-desktop test and are not covered here.
 每天北京时间 04:17、10:17、16:17、22:17 检查官方最新 Windows x64 桌面包，
 也支持手动运行。工作流需合入默认分支后才会定时执行，GitHub 调度可能延迟。
 
-检查包身份、主程序入口、输入区控制器与任务身份标记、当前 Loader 支持的
+检查器优先读取与 `app.asar` 同目录的 `webview.asar`，旧包没有独立前端归档时读取
+`app.asar`。报告会记录实际扫描的归档。检查包身份、主程序入口、输入区控制器与任务身份标记、当前 Loader 支持的
 挂载标记及设置导航特征，同时运行 Node 与 renderer 契约测试。缺失特征或
 下载/解析错误会使 Actions 失败；网络失败不会被当成兼容或不兼容。
 

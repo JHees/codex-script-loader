@@ -72,15 +72,20 @@ function Test-DesktopPackage([string]$Path) {
         try { [xml]$xml = $xmlReader.ReadToEnd() } finally { $xmlReader.Dispose() }
         $identity = $xml.SelectSingleNode('/*[local-name()="Package"]/*[local-name()="Identity"]')
         $apps = @($xml.SelectNodes('//*[local-name()="Application"]') | Where-Object { $_.Id -eq 'App' })
-        $asar = @($archive.Entries | Where-Object { $_.FullName -like '*/resources/app.asar' })
-        if ($asar.Count -ne 1 -or $asar[0].Length -gt 2GB) { throw 'Expected one bounded desktop ASAR' }
+        $main = @($archive.Entries | Where-Object { $_.FullName -like '*/resources/app.asar' })
+        if ($main.Count -ne 1 -or $main[0].Length -gt 2GB) { throw 'Expected one bounded desktop ASAR' }
+        # New packages ship the renderer separately. Only legacy packages embed it in app.asar.
+        $asar = $archive.GetEntry(($main[0].FullName -replace '/app\.asar$', '/webview.asar')) ?? $main[0]
+        if ($asar.Length -gt 2GB) { throw 'Renderer ASAR exceeds size limit' }
         $temp = [IO.Path]::GetTempFileName()
         try {
-            $inputStream = $asar[0].Open(); $outputStream = [IO.File]::Create($temp)
+            $inputStream = $asar.Open(); $outputStream = [IO.File]::Create($temp)
             try { $inputStream.CopyTo($outputStream) } finally { $inputStream.Dispose(); $outputStream.Dispose() }
             $stream = [IO.File]::OpenRead($temp)
             try { $renderer = Read-RendererEvidence $stream; $checks = $renderer.checks } finally { $stream.Dispose() }
         } finally { Remove-Item -LiteralPath $temp -Force }
+        $renderer.evidence.rendererArchive = $asar.FullName
+        if (!$renderer.evidence.assetsScanned) { throw "No renderer assets found in $($asar.FullName)" }
         $checks.packageIdentity = $identity.Name -eq 'OpenAI.Codex'
         $checks.primaryApplication = $apps.Count -eq 1 -and $names.Contains($apps[0].Executable.Replace('\', '/'))
         return @{

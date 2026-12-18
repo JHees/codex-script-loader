@@ -6,7 +6,7 @@
 
 **Open Codex for user scripts, with automatic injection, reload, and cleanup.**
 
-[![Version](https://img.shields.io/badge/version-0.6.5-f97316)](https://github.com/JHees/codex-script-loader)
+[![Version](https://img.shields.io/badge/version-0.6.6-f97316)](https://github.com/JHees/codex-script-loader)
 [![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=windows11)](#requirements)
 [![macOS](https://img.shields.io/badge/macOS-untested-999999?logo=apple)](#platform-support)
 [![.NET](https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet)](global.json)
@@ -58,7 +58,7 @@ Version 0.5.2 isolates update errors inside the update card and uses the Windows
 
 Version 0.5.3 adds opt-in, per-plugin GitHub Release updates. Update-aware third-party plugins are scanned independently, downloaded through the same restricted transport, verified against a required `.sha256` asset, replaced transactionally, and reloaded in place. The Loader-owned example plugin remains bundled and is not part of the third-party update flow.
 
-Version 0.6.5 restores links from plugins to their settings pages in Codex Desktop for Windows 26.1209.5187.0. [Release notes](docs/RELEASE-0.6.5.md)
+Version 0.6.6 restores the Loader connection when Codex for Windows stays in the system tray after an update. [Release notes](docs/RELEASE-0.6.6.md)
 
 Version 0.5.10 added **Install from GitHub**, verified same-ID package replacement,
 single-package optional agent Skills, and an allowlisted native command client
@@ -84,12 +84,12 @@ build/
 ├── app/active.json
 ├── app/previous.json
 ├── app/update-manifest.json
-├── app/versions/0.6.5/win-x64/               # complete Loader host
-├── CodexScriptLoader-0.6.5-windows-x64-setup.exe
-├── CodexScriptLoader-0.6.5-windows-x64-setup.exe.sha256
-├── CodexScriptLoader-0.6.5-windows-x64.zip
-├── CodexScriptLoader-0.6.5-windows-x64.zip.sha256
-└── CodexScriptLoader-0.6.5-x64.spdx.json
+├── app/versions/0.6.6/win-x64/               # complete Loader host
+├── CodexScriptLoader-0.6.6-windows-x64-setup.exe
+├── CodexScriptLoader-0.6.6-windows-x64-setup.exe.sha256
+├── CodexScriptLoader-0.6.6-windows-x64.zip
+├── CodexScriptLoader-0.6.6-windows-x64.zip.sha256
+└── CodexScriptLoader-0.6.6-x64.spdx.json
 ```
 
 The setup executable at the top of `build` is the normal local installation entry. The `build\app` directory is packaging payload, not the recommended launch path. The installer keeps scripts and settings under `%LOCALAPPDATA%\CodexScriptLoader` when upgrading or uninstalling.
@@ -305,7 +305,7 @@ See [`windows/README.md`](windows/README.md) for NSIS, portable ZIP, optional si
 
 ## Troubleshooting
 
-- **“Codex is already running”** — close all Codex windows, wait for its process to exit, and start the Loader again.
+- **Codex stays open after an update or blocks startup.** Loader waits 20 seconds for the updated app to reconnect. If closing its windows leaves the updated desktop running for another five seconds, Loader asks Windows Restart Manager to shut down the verified new desktop process once without forcing it. If prompted during recovery or startup, save your work and quit Codex from the system tray. Leave the prompt open so Loader can restart Codex automatically after it exits. Cancelling stops Loader.
 - **Loader starts but no window appears** — this is expected. Start it a second time to open diagnostics.
 - **A script is degraded** — inspect diagnostics and `%LOCALAPPDATA%\CodexScriptLoader\logs`, then correct the manifest, permission, or lifecycle error.
 - **Setup cannot replace a running Loader** — exit the managed Codex session and Loader, then run setup again. The installer never force-terminates either process.

@@ -6,7 +6,7 @@
 
 **打开 Codex 调试入口，加载用户脚本，并自动管理注入、重载与清理。**
 
-[![Version](https://img.shields.io/badge/version-0.6.5-f97316)](https://github.com/JHees/codex-script-loader)
+[![Version](https://img.shields.io/badge/version-0.6.6-f97316)](https://github.com/JHees/codex-script-loader)
 [![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=windows11)](#系统要求)
 [![macOS](https://img.shields.io/badge/macOS-未测试-999999?logo=apple)](#平台支持)
 [![.NET](https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet)](global.json)
@@ -56,7 +56,7 @@ Windows 使用无控制台、无托盘图标的原生 .NET 10 后台宿主，是
 
 0.5.3 新增默认关闭、逐插件启用的 GitHub Release 更新。声明更新源的第三方插件会被独立扫描，通过相同的受限传输下载，经强制 `.sha256` 校验后以事务方式替换并原位重载。Loader 自有的示例插件仍随 Loader 打包，不进入第三方更新流程。
 
-0.6.5 修复了 Windows 版 Codex 26.1209.5187.0 中从插件直接打开设置页的问题。[发布说明](docs/RELEASE-0.6.5.md)
+0.6.6 修复了 Windows 版 Codex 更新后驻留托盘导致 Loader 无法恢复连接的问题。[发布说明](docs/RELEASE-0.6.6.md)
 
 0.5.10 新增 **从 GitHub 安装**、已校验的同 ID 插件替换、插件附带 Skill 的一包安装，以及按操作白名单调用 renderer 插件的原生命令客户端。标准安装可沿用在线宿主更新，无需重新手工安装；启动器与接管协议保持不变。插件自动更新仍需单独开启。新增的 GitHub 安装入口仅使用公开 Release API 发现安装资产，不读取 GitHub 登录凭据。
 
@@ -77,12 +77,12 @@ build/
 ├── app/active.json
 ├── app/previous.json
 ├── app/update-manifest.json
-├── app/versions/0.6.5/win-x64/               # 完整 Loader 宿主
-├── CodexScriptLoader-0.6.5-windows-x64-setup.exe
-├── CodexScriptLoader-0.6.5-windows-x64-setup.exe.sha256
-├── CodexScriptLoader-0.6.5-windows-x64.zip
-├── CodexScriptLoader-0.6.5-windows-x64.zip.sha256
-└── CodexScriptLoader-0.6.5-x64.spdx.json
+├── app/versions/0.6.6/win-x64/               # 完整 Loader 宿主
+├── CodexScriptLoader-0.6.6-windows-x64-setup.exe
+├── CodexScriptLoader-0.6.6-windows-x64-setup.exe.sha256
+├── CodexScriptLoader-0.6.6-windows-x64.zip
+├── CodexScriptLoader-0.6.6-windows-x64.zip.sha256
+└── CodexScriptLoader-0.6.6-x64.spdx.json
 ```
 
 ### macOS live runtime（尚未测试）
@@ -217,7 +217,7 @@ npm test
 
 ## 故障排查
 
-- **Codex 已运行**：关闭所有 Codex 窗口并等待进程退出，再启动 Loader。
+- **更新后未重连或启动时提示 Codex 仍在运行**。更新后，Loader 先等待 20 秒，尝试恢复原连接。如果关闭窗口 5 秒后新版桌面仍在运行，Loader 会通过 Windows 重启管理器向已确认的新版主进程请求一次正常退出。若仍无法退出，或手动启动 Loader 时遇到后台驻留，请保存工作，从系统托盘退出 Codex。保留提示窗口，Loader 会在确认退出后自动重新启动 Codex。取消等待会退出 Loader。
 - **Loader 启动后没有窗口**：这是预期行为；再启动一次可打开诊断。
 - **脚本状态为 Degraded**：查看诊断窗口和 `%LOCALAPPDATA%\CodexScriptLoader\logs`。
 - **安装器无法替换正在运行的 Loader**：完整退出受管 Codex 与 Loader 后重新安装；安装器不会强制结束进程。

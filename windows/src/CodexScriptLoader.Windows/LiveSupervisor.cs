@@ -17,7 +17,7 @@ internal enum ManagedCodexExitReason
 
 internal sealed class LiveSupervisor : IAsyncDisposable
 {
-    public const string Version = "0.6.5";
+    public const string Version = "0.6.6";
     private const string TrustedInputPermission = "trusted-input";
     private static readonly TimeSpan GracefulRestartShutdownTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ForcedRestartShutdownTimeout = TimeSpan.FromSeconds(10);
@@ -311,7 +311,11 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         startedAt,
         lastInjectionAt);
 
-    public Task StartAsync(CancellationToken cancellationToken) => StartManagedAsync(null, cancellationToken);
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
+        await StartManagedAsync(null, startup.Token).ConfigureAwait(false);
+    }
 
     private async Task<bool> StartManagedAsync(CdpEndpointIdentity? adopted, CancellationToken cancellationToken, bool onlyIfClosed = false)
     {
@@ -328,13 +332,18 @@ internal sealed class LiveSupervisor : IAsyncDisposable
                     if (onlyIfClosed)
                     {
                         // The updater won the launch race. Resume watching its existing endpoint.
-                        SetState(LoaderState.Degraded, ManagedCodexUpdateRecoveryPolicy.CloseCodexMessage);
+                        SetState(LoaderState.WaitingForCodexExit, ManagedCodexUpdateRecoveryPolicy.CloseCodexMessage);
                         return false;
                     }
                     logger.Info("codex-unmanaged-detected", new { packageProcessCount = existing.FamilyCount, applicationProcessCount = existing.ProcessIds.Count, existing.UnresolvedCount, installedVersion = package.Version.ToString() });
                     RequestUnmanagedClose(existing);
-                    if (!await WaitForApplicationExitAsync(package, ManagedCodexUpdateRecoveryPolicy.UnmanagedCloseTimeout, cancellationToken).ConfigureAwait(false))
-                        throw new InvalidOperationException("Codex is still running. Choose Quit or Exit in the app or its system tray menu, then start Codex Script Loader again.");
+                    await ManagedCodexUpdateRecoveryPolicy.WaitForStartupExitAsync(
+                        token => WaitForApplicationExitAsync(package, ManagedCodexUpdateRecoveryPolicy.UnmanagedCloseTimeout, token),
+                        () => SetState(LoaderState.WaitingForCodexExit, ManagedCodexUpdateRecoveryPolicy.CloseCodexMessage),
+                        cancellationToken).ConfigureAwait(false);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    package = discoverPackage();
+                    SetState(LoaderState.Starting, null);
                     logger.Info("codex-unmanaged-closed");
                 }
                 else if (existing.FamilyCount > 0)
@@ -597,11 +606,12 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         cancellationToken = recovery.Token;
         await StopMonitorAsync().ConfigureAwait(false);
         var managedEndpoint = endpoint;
-        var previousVersion = package?.Version;
+        var previousPackage = package;
         var startedAt = DateTimeOffset.UtcNow;
         var deadline = startedAt + ManagedCodexLifecyclePolicy.PackageUnregisteredGracePeriod;
         var delayedReported = false;
         DateTimeOffset? closeRequestedAt = null;
+        UpdatedDesktopExit? trayExit = null;
         var closeBlockedReported = false;
         while (!cancellationToken.IsCancellationRequested)
         {
@@ -650,6 +660,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             }
 
             var elapsed = DateTimeOffset.UtcNow - startedAt;
+            var upgraded = previousPackage is not null && IsPackageUpgrade(previousPackage, installed);
             if (!inheritedEndpointAlive && ManagedCodexUpdateRecoveryPolicy.ShouldTakeOver(elapsed, processes.BlockingCount, closeRequestedAt.HasValue))
             {
                 closeRequestedAt = now;
@@ -662,10 +673,11 @@ internal sealed class LiveSupervisor : IAsyncDisposable
                     elapsedSeconds = elapsed.TotalSeconds,
                 });
                 SetState(LoaderState.Degraded, ManagedCodexUpdateRecoveryPolicy.RestartingMessage);
+                if (upgraded) trayExit = new UpdatedDesktopExit(processes);
                 RequestUnmanagedClose(processes);
             }
             else if (!inheritedEndpointAlive && ManagedCodexUpdateRecoveryPolicy.ShouldRelaunch(elapsed, processes.BlockingCount,
-                closeRequestedAt.HasValue, ManagedCodexLifecyclePolicy.IsVersionUpgrade(previousVersion, installed.Version)))
+                closeRequestedAt.HasValue, upgraded))
             {
                 if (await WaitForApplicationExitAsync(installed, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false))
                 {
@@ -677,12 +689,17 @@ internal sealed class LiveSupervisor : IAsyncDisposable
                     }
                 }
             }
+            else if (!inheritedEndpointAlive && upgraded && closeRequestedAt is { } closedAt &&
+                trayExit?.TryRequest(now - closedAt, processes) is int result)
+            {
+                logger.Info("codex-update-desktop-exit-requested", new { result });
+            }
             else if (!closeBlockedReported && closeRequestedAt is { } requested && processes.BlockingCount > 0 &&
                 now - requested >= ManagedCodexUpdateRecoveryPolicy.UnmanagedCloseTimeout)
             {
                 closeBlockedReported = true;
                 logger.Warn("codex-update-takeover-blocked", new { packageProcessCount = processes.FamilyCount, applicationProcessCount = processes.ProcessIds.Count, processes.UnresolvedCount });
-                SetState(LoaderState.Degraded, ManagedCodexUpdateRecoveryPolicy.CloseCodexMessage);
+                SetState(LoaderState.WaitingForCodexExit, ManagedCodexUpdateRecoveryPolicy.CloseCodexMessage);
             }
             else if (closeRequestedAt is null && processes.BlockingCount == 0 && elapsed >= ManagedCodexLifecyclePolicy.PackageUnregisteredGracePeriod)
             {
