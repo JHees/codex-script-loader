@@ -193,11 +193,19 @@ internal static partial class Program
         Equal(main, await Select("{}"), "Context-free command uses primary chat");
         Equal(main, await Select("{\"task\":null}"), "Malformed task context does not crash routing");
         var project = new CdpTarget("project", "page", ProjectUrl, $"ws://127.0.0.1:{server.Port}/project");
-        foreach (var suffix in new[] { "", "?initialRoute=/", "?initialRoute=%2F" })
+        foreach (var suffix in new[] { "", "?initialRoute=/", "?initialRoute=%2F", "?initialRoute=%2f" })
         {
             var root = main with { Url = main.Url + suffix };
             Equal(root, await Select("{}", targets: [project, root]), "Root window wins over a project chat");
             Equal(root, await Select("{}", targets: [root, detached, project]), "Selection is independent of target order");
+        }
+        foreach (var route in new[] { "%2F%3Ftab%3Dtest", "%2F%23section" })
+        {
+            var routed = main with { Id = "routed", Url = RoutePrefix + route };
+            True(CodexRendererUrl.IsAllowed(routed.Url), "Root navigation state remains discoverable");
+            Equal(main, await Select("{}", targets: [routed, project, main]), "Only the canonical root is primary");
+            try { await Select("{}", targets: [routed, project]); throw new InvalidOperationException("No canonical root"); }
+            catch (HostCommandException exception) { Equal("RENDERER_UNAVAILABLE", exception.Code, "Internal navigation state cannot select a primary"); }
         }
         Equal(project, await Select("{}", targets: [project]), "A single project chat is usable on its own");
         foreach (var windows in new CdpTarget[][]

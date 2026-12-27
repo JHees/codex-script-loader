@@ -3,7 +3,7 @@ import process from "node:process";
 import { CdpInjector, assertLoopbackEndpoint, connectCdpSession, listTargets, pickCodexTargets } from "./cdp.mjs";
 import { buildChromiumDebugArgs } from "./launcher.mjs";
 import { ScriptRegistry } from "./registry.mjs";
-import { LoaderHostBridge } from "./loader-bridge.mjs";
+import { LoaderHostBridge, sanitizedBridgeError } from "./loader-bridge.mjs";
 import { LoopbackTransportHost } from "./loopback-transport.mjs";
 import { PageCompanionHost } from "./page-companion.mjs";
 import { UiController } from "./ui-controller.mjs";
@@ -90,23 +90,11 @@ export async function waitForCdpReady(port, {
   throw new Error(`Codex CDP did not become ready within ${timeoutMs} ms`, { cause: lastError });
 }
 
-function targetSignature(targets) {
-  return targets.map(target => `${target.id}:${target.webSocketDebuggerUrl}`).sort();
-}
-
-function planSignature(plan, targets) {
+function planSignature(plan) {
   return JSON.stringify({
     safeMode: Boolean(plan.safeMode),
-    scripts: plan.summary.map(script => [script.id, script.fingerprint]),
-    targets: targetSignature(targets)
+    scripts: plan.summary.map(script => [script.id, script.fingerprint])
   });
-}
-
-function sanitizedErrorMessage(error) {
-  return String(error?.message || error)
-    .replace(/\b(?:wss?|https?):\/\/[^\s)]+/giu, "[local endpoint]")
-    .replace(/[A-Za-z]:\\[^\r\n]*/gu, "[local path]")
-    .slice(0, 300);
 }
 
 export class LiveSupervisor {
@@ -120,7 +108,8 @@ export class LiveSupervisor {
     this.pageCompanionHost = pageCompanionHost;
     this.pollIntervalMs = pollIntervalMs;
     this.onEvent = onEvent;
-    this.lastSignature = null;
+    this.renderers = new Map();
+    this.pendingTick = Promise.resolve();
     this.stopped = false;
     this.state = {
       phase: "starting",
@@ -146,53 +135,82 @@ export class LiveSupervisor {
     this.onEvent(Object.freeze({ type, at: new Date().toISOString(), ...detail }));
   }
 
-  async tick({ force = false, restartIds = [], targets: suppliedTargets } = {}) {
+  tick(options) {
+    // A manual reload and the periodic poll must never repair the same window concurrently.
+    const next = this.pendingTick.then(() => this.tickOnce(options)).catch(error => {
+      this.state.phase = "degraded";
+      this.state.lastError = sanitizedBridgeError(error);
+      this.emit("injection-failed", { error: this.state.lastError });
+      throw error;
+    });
+    this.pendingTick = next.catch(() => {});
+    return next;
+  }
+
+  async tickOnce({ force = false, restartIds = [], targets: suppliedTargets } = {}) {
     await this.registry.reloadConfig();
     const plan = await this.registry.buildPlan({ forceIds: restartIds });
     const targets = pickCodexTargets(suppliedTargets ?? await this.targetProvider());
     if (this.localTransportHost?.setAuthorizedPlugins) await this.localTransportHost.setAuthorizedPlugins(plan.descriptors);
     if (this.pageCompanionHost?.setAuthorizedPlugins) await this.pageCompanionHost.setAuthorizedPlugins(plan.descriptors);
     if (this.pageCompanionHost?.sync) await this.pageCompanionHost.sync();
-    if (this.hostBridge) await this.hostBridge.sync({ targets });
+    const activeIds = new Set(targets.map(target => target.id));
+    for (const id of this.renderers.keys()) {
+      if (!activeIds.has(id)) this.renderers.delete(id);
+    }
+    this.injector.retainTargets?.(activeIds);
+    const failures = new Map();
+    if (this.hostBridge) {
+      await this.hostBridge.sync({ targets, onAttachError: (target, error) => failures.set(target.id, error) });
+    }
     this.state.safeMode = Boolean(plan.safeMode);
     this.state.enabledScripts = plan.summary.length;
     this.state.targetCount = targets.length;
     if (targets.length === 0) {
       this.state.phase = "degraded";
       this.state.lastError = "no Codex renderer target is available";
+      this.state.scriptStatuses = [];
       this.emit("cdp-targets-missing");
       return { changed: false, targets: [], plan };
     }
 
-    const signature = planSignature(plan, targets);
-    if (!force && signature === this.lastSignature) {
-      this.state.phase = "healthy";
-      this.state.lastError = null;
-      return { changed: false, targets, plan };
-    }
-
-    try {
-      const results = await this.injector.inject(plan.source, { targets });
-      this.lastSignature = signature;
-      this.state.phase = "healthy";
-      this.state.targetCount = results.length;
-      this.state.lastInjectionAt = new Date().toISOString();
-      this.state.lastError = null;
-      this.state.reloadCount += 1;
-      this.state.scriptStatuses = results.flatMap(result => result.scriptStatuses || []).map(item => ({ ...item }));
-      const failedCount = this.state.scriptStatuses.filter(item => item.status === "failed").length;
-      if (failedCount > 0) {
-        this.state.phase = "degraded";
-        this.state.lastError = `${failedCount} renderer scripts reported a failed state`;
+    const signature = planSignature(plan);
+    const results = [];
+    const statuses = [];
+    for (const target of targets) {
+      if (failures.has(target.id)) continue;
+      try {
+        const previous = this.renderers.get(target.id);
+        const endpoint = target.webSocketDebuggerUrl;
+        let current = null;
+        if (!force && previous?.signature === signature && previous.endpoint === endpoint) {
+          current = this.hostBridge?.readRuntime
+            ? await this.hostBridge.readRuntime(target, plan.summary)
+            : previous.statuses;
+        }
+        if (current === null) {
+          const [result] = await this.injector.inject(plan.source, { targets: [target], partial: true });
+          results.push(result);
+          current = result.scriptStatuses || [];
+        }
+        this.renderers.set(target.id, { signature, endpoint, statuses: current });
+        statuses.push(...current);
+      } catch (error) {
+        // A closing or unresponsive project window must not starve other windows.
+        failures.set(target.id, error);
       }
-      this.emit("scripts-injected", { targetCount: results.length, scriptCount: plan.summary.length, failedCount, safeMode: plan.safeMode });
-      return { changed: true, targets, plan, results };
-    } catch (error) {
-      this.state.phase = "degraded";
-      this.state.lastError = sanitizedErrorMessage(error);
-      this.emit("injection-failed", { error: this.state.lastError });
-      throw error;
     }
+    this.state.scriptStatuses = statuses.map(item => ({ ...item }));
+    const failedCount = statuses.filter(item => item.status === "failed").length;
+    if (results.length) {
+      this.state.lastInjectionAt = new Date().toISOString();
+      this.state.reloadCount += 1;
+      this.emit("scripts-injected", { targetCount: results.length, scriptCount: plan.summary.length, failedCount, safeMode: plan.safeMode });
+    }
+    if (failures.size) throw failures.values().next().value;
+    this.state.phase = failedCount ? "degraded" : "healthy";
+    this.state.lastError = failedCount ? `${failedCount} renderer scripts reported a failed state` : null;
+    return { changed: results.length > 0, targets, plan, results };
   }
 
   async run({ signal } = {}) {
@@ -211,6 +229,7 @@ export class LiveSupervisor {
 
   async stop() {
     this.stopped = true;
+    await this.pendingTick;
     try {
       await this.hostBridge?.close?.();
     } finally {

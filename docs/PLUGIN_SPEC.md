@@ -108,7 +108,7 @@ stdin is one UTF-8 JSON object. stdout is one JSON envelope containing `version`
 
 The caller cannot supply a CDP port, target, method, selector, or JavaScript source. Managed targets are verified local root, detached, and project chat pages covered by the [Windows renderer policy](ARCHITECTURE.md#windows-chat-renderers).
 
-A payload with `task.hostId` and `task.taskId` is matched against the composer context. A focused visible match is preferred, and ambiguous matches fail. A command without task context uses the sole managed target if only one exists. With multiple targets, Loader selects the unique main window with no query or a root `initialRoute`. If no such window exists or several match, the command returns `RENDERER_UNAVAILABLE`.
+A payload with `task.hostId` and `task.taskId` is matched against the composer context. A focused visible match is preferred, and ambiguous matches fail. A command without task context uses the sole managed target if only one exists. With multiple targets, Loader selects the unique `app://-/index.html` window with no query or exactly `?initialRoute=/` (also `%2F` or `%2f`). A root route carrying an internal query or fragment remains discoverable but cannot act as the primary window. If no such window exists or several match, the command returns `RENDERER_UNAVAILABLE`.
 
 Ordinary CDP calls keep their short timeout. A plugin invocation may wait up to 120 seconds. The legacy `ShowStatus` and `ReloadScripts` single-instance commands remain compatible.
 

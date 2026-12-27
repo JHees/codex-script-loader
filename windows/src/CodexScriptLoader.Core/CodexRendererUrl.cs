@@ -11,6 +11,12 @@ public static partial class CodexRendererUrl
 
     public static bool IsAllowed(string value) => Classify(value) != CodexRendererKind.Unknown;
 
+    // Discovery permits internal navigation state. A context-free command
+    // may only choose a canonical root when more than one chat is open.
+    public static bool IsPrimary(string value) => value is
+        "app://-/index.html" or "app://-/index.html?initialRoute=/" or
+        "app://-/index.html?initialRoute=%2F" or "app://-/index.html?initialRoute=%2f";
+
     public static CodexRendererKind Classify(string value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme != "app" || uri.Host != "-" ||

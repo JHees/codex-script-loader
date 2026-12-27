@@ -75,6 +75,17 @@ for chat injection and command routing.
 The renderer recovery log and the diagnostic summary, including its text
 export, identify the target by window kind and omit the target URL and route.
 
+### Node chat window recovery
+
+The Node supervisor checks each previously injected chat through its existing
+bridge session. It checks the active document, bridge, host APIs and script
+fingerprints even when the target ID and endpoint stay the same. A missing
+runtime triggers repair of that window only. A disconnected bridge is dropped
+and rediscovered on the next poll. A failed plugin stays visible as degraded
+until a reload or a change to the script plan.
+
+Node status events, CLI errors and bridge error replies redact application URLs.
+
 ## Management boundary
 
 The native host owns package installation, deletion, enable/disable state,

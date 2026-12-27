@@ -233,7 +233,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             !task.TryGetProperty("taskId", out var id) || id.ValueKind != JsonValueKind.String)
         {
             if (targets.Count == 1) return targets[0];
-            var main = targets.Where(target => CodexRendererUrl.Classify(target.Url) == CodexRendererKind.Main).ToArray();
+            var main = targets.Where(target => CodexRendererUrl.IsPrimary(target.Url)).ToArray();
             if (main.Length == 1) return main[0];
             throw new HostCommandException("RENDERER_UNAVAILABLE", "No unique primary renderer is available.");
         }

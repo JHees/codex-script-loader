@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { assertLoopbackEndpoint, pickCodexTargets } from "./cdp.mjs";
+import { assertLoopbackEndpoint, isCodexChatRenderer, pickCodexTargets } from "./cdp.mjs";
 
 const BRIDGE_GLOBAL = "__codexScriptLoaderHostBridge";
 const ALLOWED_COMMANDS = new Set([
@@ -20,7 +20,7 @@ function createBindingName() {
 
 function sanitizedBridgeError(error) {
   return String(error?.message || error || "Loader request failed")
-    .replace(/\b(?:wss?|https?):\/\/[^\s)]+/giu, "[local endpoint]")
+    .replace(/\b(?:wss?|https?|app):\/\/[^\s)]+/giu, "[local endpoint]")
     .replace(/[A-Za-z]:\\[^\r\n]*/gu, "[local path]")
     .slice(0, 300);
 }
@@ -125,14 +125,14 @@ export class LoaderHostBridge {
     this.closed = false;
   }
 
-  async sync({ targets: suppliedTargets } = {}) {
+  async sync({ targets: suppliedTargets, onAttachError } = {}) {
     if (this.closed) return [];
     if (this.syncPromise) return this.syncPromise;
-    this.syncPromise = this.syncUnlocked(suppliedTargets).finally(() => { this.syncPromise = null; });
+    this.syncPromise = this.syncUnlocked(suppliedTargets, onAttachError).finally(() => { this.syncPromise = null; });
     return this.syncPromise;
   }
 
-  async syncUnlocked(suppliedTargets) {
+  async syncUnlocked(suppliedTargets, onAttachError) {
     const targets = pickCodexTargets(suppliedTargets ?? await this.targetProvider());
     const desired = new Map(targets.map(target => [target.id, target]));
     for (const [targetId, state] of this.sessions) {
@@ -141,9 +141,50 @@ export class LoaderHostBridge {
     }
     for (const target of targets) {
       if (this.sessions.has(target.id)) continue;
-      await this.attach(target);
+      try {
+        await this.attach(target);
+      } catch (error) {
+        if (!onAttachError) throw error;
+        onAttachError(target, error);
+      }
     }
-    return targets;
+    return targets.filter(target => this.sessions.has(target.id));
+  }
+
+  // Reuse the persistent session. A reload can replace a document without
+  // changing the target id or its WebSocket endpoint.
+  async readRuntime(target, summary) {
+    const state = this.sessions.get(target.id);
+    if (!state || state.endpoint !== target.webSocketDebuggerUrl) throw new Error("Renderer bridge is unavailable");
+    const expected = summary.map(({ id, fingerprint }) => [id, fingerprint]);
+    const expression = `(() => {
+      if (globalThis.top !== globalThis || !(${isCodexChatRenderer.toString()})(globalThis.location?.href)) return "ineligible";
+      const bridge = globalThis[${JSON.stringify(BRIDGE_GLOBAL)}];
+      if (!bridge?.connected || bridge.bindingName !== ${JSON.stringify(this.bindingName)} ||
+          typeof globalThis[bridge.bindingName] !== "function") return "disconnected";
+      const runtime = globalThis.__codexScriptLoader;
+      if (typeof runtime?.composerHost?.register !== "function" ||
+          typeof runtime?.settingsHost?.registerPage !== "function") return null;
+      const expected = ${JSON.stringify(expected)};
+      const scripts = runtime.scripts;
+      if (!scripts || Object.keys(scripts).length !== expected.length ||
+          expected.some(([id, hash]) => scripts[id]?.fingerprint !== hash)) return null;
+      return expected.map(([id]) => scripts[id].status);
+    })()`;
+    try {
+      const reply = await state.session.sendCommand("Runtime.evaluate", { expression, returnByValue: true });
+      const value = reply?.result?.value;
+      if (reply?.exceptionDetails || value === "ineligible") throw new Error("Renderer document changed during runtime check");
+      if (value === null) return null;
+      if (!Array.isArray(value) || value.length !== summary.length) throw new Error("Renderer bridge is unavailable");
+      return summary.map(({ id, version }, i) => ({
+        id, version, status: ["loading", "running", "failed"].includes(value[i]) ? value[i] : "failed"
+      }));
+    } catch (error) {
+      // Rediscover and attach on the next poll. Never repair an unverified document.
+      if (this.sessions.get(target.id) === state) await this.dropSession(target.id);
+      throw error;
+    }
   }
 
   async attach(target) {

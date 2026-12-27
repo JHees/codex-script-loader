@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { getDataRoot } from "./paths.mjs";
 import { ScriptRegistry } from "./registry.mjs";
 import { UiController, listUiCommands } from "./ui-controller.mjs";
+import { sanitizedBridgeError } from "./loader-bridge.mjs";
 import { startLiveRuntime } from "./live-runtime.mjs";
 import { integrityLabel } from "./hash.mjs";
 import { ensureBundledPackages } from "./bundled.mjs";
@@ -139,7 +140,7 @@ async function main(argv = process.argv.slice(2)) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().then((code) => { process.exitCode = code; }).catch((error) => {
-    console.error(`codex-script-loader: ${error.message}`);
+    console.error(`codex-script-loader: ${sanitizedBridgeError(error)}`);
     process.exitCode = 1;
   });
 }

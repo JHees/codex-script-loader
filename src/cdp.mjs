@@ -53,12 +53,16 @@ export class CdpInjector {
     this.registrationIds = new Map();
   }
 
-  async inject(source, { targets: suppliedTargets } = {}) {
-    const targets = pickCodexTargets(suppliedTargets ?? await this.targetProvider());
-    const activeTargetIds = new Set(targets.map(target => target.id));
-    for (const targetId of this.registrationIds.keys()) {
-      if (!activeTargetIds.has(targetId)) this.registrationIds.delete(targetId);
+  retainTargets(activeIds) {
+    for (const id of this.registrationIds.keys()) {
+      if (!activeIds.has(id)) this.registrationIds.delete(id);
     }
+  }
+
+  async inject(source, { targets: suppliedTargets, partial = false } = {}) {
+    const targets = pickCodexTargets(suppliedTargets ?? await this.targetProvider());
+    // The supervisor already pruned registrations against the full window list.
+    if (!partial) this.retainTargets(new Set(targets.map(target => target.id)));
     const results = [];
     for (const target of targets) {
       assertLoopbackEndpoint(target.webSocketDebuggerUrl);
