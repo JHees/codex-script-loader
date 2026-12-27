@@ -106,7 +106,11 @@ The native Windows distribution includes `CodexScriptLoader.Command.exe`. It giv
 
 stdin is one UTF-8 JSON object. stdout is one JSON envelope containing `version`, `requestId`, `ok`, and either `result` or a stable `error`. Requests and results are limited to 64 KiB. The client connects only to the existing current-user Loader pipe; the Loader resolves a validated local Codex chat target through its owned CDP session and rejects plugins or operations absent from the current enabled manifest.
 
-The caller cannot supply a CDP port, target, method, selector, or JavaScript source. Managed targets are local main and detached chat pages; avatar routes, external pages, and unexpected URL parameters are excluded. With multiple windows, a payload containing task.hostId and task.taskId is matched against the composer context; a focused visible match is preferred, and ambiguous matches fail. Commands without task context use the unique primary window. Ordinary CDP calls keep their short timeout; a plugin invocation may wait up to 120 seconds. The legacy `ShowStatus` and `ReloadScripts` single-instance commands remain compatible.
+The caller cannot supply a CDP port, target, method, selector, or JavaScript source. Managed targets are verified local root, detached, and project chat pages covered by the [Windows renderer policy](ARCHITECTURE.md#windows-chat-renderers).
+
+A payload with `task.hostId` and `task.taskId` is matched against the composer context. A focused visible match is preferred, and ambiguous matches fail. A command without task context uses the sole managed target if only one exists. With multiple targets, Loader selects the unique main window with no query or a root `initialRoute`. If no such window exists or several match, the command returns `RENDERER_UNAVAILABLE`.
+
+Ordinary CDP calls keep their short timeout. A plugin invocation may wait up to 120 seconds. The legacy `ShowStatus` and `ReloadScripts` single-instance commands remain compatible.
 
 Only one plugin invocation can be active; overlapping requests fail with `COMMAND_BUSY`. A pending plugin Promise does not hold the supervisor's reload lock. Reload invalidates the old invocation with `SESSION_LOST`; it does not retry a send. Invalid UTF-8, oversized input, missing IDs, or malformed fields return bounded `INVALID_REQUEST` errors without stopping the pipe listeners. Oversized plugin output returns `RESULT_TOO_LARGE`. Per-connection read/write timeouts and a bounded listener pool prevent an idle client from monopolizing legacy commands.
 

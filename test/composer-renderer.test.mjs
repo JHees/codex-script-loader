@@ -6,7 +6,7 @@ import { buildComposerHostSource } from "../src/composer-host.mjs";
 
 // Small local App stand-in: exercises the real host, including its editor adapter.
 // No browser, native App, message sender, or third-party plugin is used.
-function fixture(source = buildComposerHostSource()) {
+function fixture(source = buildComposerHostSource(), href = "app://-/index.html") {
   const paragraph = content => {
     const parts = Array.isArray(content) ? content : [content];
     const text = parts.map(p => typeof p === "string" ? p : "\n").join("");
@@ -34,7 +34,7 @@ function fixture(source = buildComposerHostSource()) {
   const taskProps = { conversationId: "task-a", hostId: "local" };
   editor.parentElement = { __reactFiber$test: { memoizedProps: { composerController: { view, getText: () => nodes.map(n => n.textContent.replaceAll('_', '\\_')).join('\n') } }, return: { memoizedProps: taskProps } } };
   const listeners = new Map();
-  const context = vm.createContext({ URL, TextEncoder, location: { href: "app://-/index.html" },
+  const context = vm.createContext({ URL, TextEncoder, location: { href },
     document: { documentElement: {}, querySelectorAll: () => [editor], createElement: () => ({ dataset: {}, style: {}, isConnected: false, remove() { this.isConnected = false; const i = row.children.indexOf(this); if (i >= 0) row.children.splice(i, 1); } }) },
     MutationObserver: class { constructor(callback) { refresh = callback; } observe() { observations++; } disconnect() { disconnects++; } },
     setTimeout, clearTimeout, getComputedStyle: element => ({ display: element === row ? "flex" : "contents" }), crypto: { randomUUID: () => `test-receipt-${++nextId}` }, __codexScriptLoader: {},
@@ -55,6 +55,28 @@ function windowsComposerSource() {
   assert.ok(start>=0 && end>start);
   return `(() => {${module.slice(start,end)}\ninstallComposerHost();})()`;
 }
+
+test("both composer host builds recognize project chats at startup and reject invalid pages after navigation", () => {
+  const route = "/g/g-p-0123456789abcdef0123456789ABCDEF/c/12345678-90ab-4cde-8fab-0123456789ab";
+  const project = "app://-/index.html?initialRoute=" + encodeURIComponent(route);
+  for (const source of [buildComposerHostSource(), windowsComposerSource()]) {
+    const f = fixture(source, project);
+    assert.equal(f.host.getContext()?.taskId, "task-a");
+    assert.equal(f.host.hasMountedTask("local", "task-a"), true);
+    for (const href of [
+      "app://-/index.html?initialRoute=%2Favatar-overlay",
+      "app://-/index.html?initialRoute=%2Fglobal-dictation",
+      project + "&initialRoute=%2F", project + "%3Fextra%3D1", project.slice(0, -1)
+    ]) {
+      const direct = fixture(source, href);
+      assert.equal(direct.host.getContext(), null, href);
+      assert.equal(direct.host.hasMountedTask("local", "task-a"), false, href);
+      f.context.location.href = href;
+      assert.equal(f.host.getContext(), null, href);
+      assert.equal(f.host.hasMountedTask("local", "task-a"), false, href);
+    }
+  }
+});
 
 test("background task ownership does not grant a visible composer", () => {
   const f = fixture(windowsComposerSource());

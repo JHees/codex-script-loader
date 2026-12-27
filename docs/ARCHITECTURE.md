@@ -31,14 +31,14 @@ updates. Node parity exposes a clear native-host requirement for this command.
 
 1. The native Windows host discovers and activates the official Microsoft Store
    Codex package with a random loopback-only CDP port.
-2. The supervisor accepts only the exact `app://-/index.html` renderer owned by
-   the Codex package process it launched.
+2. The supervisor verifies listener ownership and accepts only the
+   [supported Codex chat renderers](#windows-chat-renderers).
 3. The registry validates enabled `manifest.json + index.js` packages and builds
    an injection plan.
 4. The renderer runtime stops replaced instances with a lifecycle reason before
    starting the new instance. Targeted reload replaces only the selected plugin.
 5. A persistent CDP binding exposes the allowlisted management operations to the
-   exact managed renderer. It does not open another listening port.
+   verified managed renderers. It does not open another listening port.
 6. The settings host mounts one `Script-Loader` group: the Loader-owned
    `Settings` page first, followed by every plugin-declared settings page.
 
@@ -57,6 +57,23 @@ browser target, injects the reviewed bundle, and drops its session on every
 main-frame navigation, reload, target loss, or plugin lifecycle transition.
 The renderer receives no CDP endpoint and cannot submit arbitrary URLs,
 selectors, scripts, methods, cookies, or profile reads.
+
+### Windows chat renderers
+
+The supervisor accepts the root `app://-/index.html` page with no query or with
+`initialRoute` targeting `/`. It also accepts the detached chat page
+`app://-/detached-window.html` with no query or with `initialRoute` targeting
+`/detached-window`.
+
+A separate project chat window uses `app://-/index.html?initialRoute=…` with
+exactly one query parameter. Its decoded route must match
+`/g/g-p-<32 hex digits>/c/<8-4-4-4-12 hex digits>` in full. Extra query
+parameters, route suffixes, and fragments are excluded. Auxiliary pages such as
+avatar overlays and global dictation, as well as external pages, are ineligible
+for chat injection and command routing.
+
+The renderer recovery log and the diagnostic summary, including its text
+export, identify the target by window kind and omit the target URL and route.
 
 ## Management boundary
 

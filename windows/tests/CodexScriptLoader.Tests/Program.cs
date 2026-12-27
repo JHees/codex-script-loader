@@ -26,6 +26,7 @@ internal static partial class Program
             await TestGitHubPluginInstallAsync(testRoot);
             await TestHostCommandReloadAsync(testRoot);
             await TestBridgeRecoveryAsync();
+            TestRendererUrls();
             await TestRendererRuntimeRecoveryAsync(testRoot);
             await TestCommandWindowSelectionAsync();
             await TestRestartRegistrationAsync();

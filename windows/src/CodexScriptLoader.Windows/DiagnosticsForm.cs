@@ -53,7 +53,10 @@ internal sealed class DiagnosticsForm : Form
         Controls.Add(commands);
     }
 
-    public void UpdateSnapshot(DiagnosticSnapshot snapshot, string logPath)
+    public void UpdateSnapshot(DiagnosticSnapshot snapshot, string logPath) =>
+        content.Text = FormatSnapshot(snapshot, logPath);
+
+    internal static string FormatSnapshot(DiagnosticSnapshot snapshot, string logPath)
     {
         var builder = new StringBuilder();
         builder.AppendLine($"Loader version: {snapshot.LoaderVersion}");
@@ -65,9 +68,11 @@ internal sealed class DiagnosticsForm : Form
         builder.AppendLine($"Package family: {snapshot.PackageFamilyName ?? "<not discovered>"}");
         builder.AppendLine($"AUMID: {snapshot.AppUserModelId ?? "<not discovered>"}");
         builder.AppendLine($"Activation PID: {snapshot.ActivationProcessId?.ToString() ?? "<none>"}");
-        builder.AppendLine($"CDP: {(snapshot.Cdp is null ? "<not verified>" : $"{snapshot.Cdp.Address}:{snapshot.Cdp.Port}; owner={snapshot.Cdp.OwnerPid}; target={snapshot.Cdp.TargetUrl}")}");
+        builder.AppendLine(snapshot.Cdp is { } cdp
+            ? $"CDP: {cdp.Address}:{cdp.Port}; owner={cdp.OwnerPid}; target={CodexRendererUrl.Classify(cdp.TargetUrl)}"
+            : "CDP: <not verified>");
         builder.AppendLine($"Log: {RedactPath(logPath)}");
-        builder.AppendLine($"Last error: {snapshot.LastError ?? "<none>"}");
+        builder.AppendLine($"Last error: {JsonlLogger.Redact(snapshot.LastError ?? "<none>")}");
         builder.AppendLine();
         builder.AppendLine("Scripts:");
         foreach (var script in snapshot.Scripts)
@@ -75,7 +80,7 @@ internal sealed class DiagnosticsForm : Form
             builder.AppendLine($"- {script.Id} {script.Version}; sha256-{script.Hash}; permission={script.PermissionResult}; lifecycle={script.LifecycleResult}; error={script.ErrorCode ?? "none"}");
         }
 
-        content.Text = builder.ToString();
+        return builder.ToString();
     }
 
     private void ExportDiagnostics()

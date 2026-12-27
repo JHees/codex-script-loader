@@ -124,6 +124,6 @@ public sealed partial class JsonlLogger : IDisposable
         }
     }
 
-    [GeneratedRegex(@"\b(?:wss?|https?)://[^\s)]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:wss?|https?|app)://[^\s)]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EndpointRegex();
 }
