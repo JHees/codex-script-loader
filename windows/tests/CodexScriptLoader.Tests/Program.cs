@@ -28,7 +28,6 @@ internal static partial class Program
             await TestBridgeRecoveryAsync();
             TestRendererUrls();
             await TestRendererRuntimeRecoveryAsync(testRoot);
-            await TestProjectColorRestartAsync(testRoot);
             await TestCommandWindowSelectionAsync();
             await TestRestartRegistrationAsync();
             await TestUnmanagedWindowCloseAsync();

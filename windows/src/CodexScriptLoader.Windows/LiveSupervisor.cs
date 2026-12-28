@@ -31,7 +31,6 @@ internal sealed class LiveSupervisor : IAsyncDisposable
     private string? restartRegistrationError;
     private string ManagedPackageFamilyName => package?.PackageFamilyName ?? PackageDiscovery.CodexPackageFamilyName;
     private readonly LoaderPaths paths;
-    private readonly ProjectColorStore projectColors;
     private readonly Func<CodexPackageIdentity> discoverPackage;
     private readonly JsonlLogger logger;
     private readonly SemaphoreSlim operation = new(1, 1);
@@ -65,7 +64,6 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         this.discoverPackage = discoverPackage;
         this.paths = paths;
         this.logger = logger;
-        projectColors = new ProjectColorStore(paths, logger);
         State = LoaderState.Starting;
     }
 
@@ -387,7 +385,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
 
             endpoint = new CdpEndpointIdentity(owner.Address, owner.Port, owner.ProcessId, ownerFamily!, targets[0].Url);
             await EnsureRestartRegistrationAsync(cancellationToken).ConfigureAwait(false);
-            injector = new CdpInjector(client, projectColors);
+            injector = new CdpInjector(client);
             transport = new LoopbackTransportHost([port]);
             pageCompanions = new PageCompanionHost(client);
             var initialPlan = await registry.BuildPlanAsync(force: false, cancellationToken).ConfigureAwait(false);
@@ -453,7 +451,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             endpoint = transaction.Endpoint;
             activationProcessId = transaction.ActivationProcessId;
             await EnsureRestartRegistrationAsync(cancellationToken).ConfigureAwait(false);
-            injector = new CdpInjector(client, projectColors);
+            injector = new CdpInjector(client);
             transport = new LoopbackTransportHost([transaction.Endpoint.Port]);
             pageCompanions = new PageCompanionHost(client);
             var initialPlan = await registry.BuildPlanAsync(force: false, cancellationToken).ConfigureAwait(false);
@@ -961,9 +959,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             var state = await bridge.ReadRuntimeAsync(target, injectedDescriptors, cancellationToken).ConfigureAwait(false);
             if (!state.Complete)
             {
-                var missing = state.Scripts.Where(script => script.LifecycleResult == "missing")
-                    .Select(script => script.Id).ToHashSet(StringComparer.Ordinal);
-                var plan = await registry.BuildPlanAsync(missing, cancellationToken).ConfigureAwait(false);
+                var plan = await registry.BuildPlanAsync(force: false, cancellationToken).ConfigureAwait(false);
                 await injector.InjectAsync(plan.Source, plan.Scripts, [target], cancellationToken).ConfigureAwait(false);
                 injectedDescriptors = plan.Scripts;
                 lastInjectionAt = DateTimeOffset.UtcNow;
@@ -993,12 +989,6 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         if (registry is null)
         {
             throw new InvalidOperationException("Managed runtime is not ready.");
-        }
-
-        if (command == "save_project_colors")
-        {
-            await projectColors.SaveAsync(payload, cancellationToken).ConfigureAwait(false);
-            return new { saved = true };
         }
 
         if (command is "reload_scripts" or "reload_plugins")
@@ -1682,7 +1672,6 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             await pluginUpdateManager.DisposeAsync().ConfigureAwait(false);
         }
 
-        await projectColors.DrainAsync().ConfigureAwait(false);
         client?.Dispose();
         operation.Dispose();
         hostInvocation.Dispose();
