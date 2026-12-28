@@ -60,7 +60,8 @@ internal sealed class LoaderHostBridge : IAsyncDisposable
     {
         if (!sessions.TryGetValue(target.Id, out var state)) throw new InvalidOperationException("Renderer bridge is not attached.");
         var ids = JsonSerializer.Serialize(expected.Select(script => script.Id));
-        var expression = "(() => {const r=globalThis.__codexScriptLoader;return {hosts:typeof r?.settingsHost?.registerPage==='function' && typeof r?.composerHost?.register==='function',scripts:" +
+        var expression = "(() => {const r=globalThis.__codexScriptLoader;return {hosts:typeof r?.settingsHost?.registerPage==='function' && typeof r?.composerHost?.register==='function'," +
+            "colorHook:globalThis.__codexLoaderProjectColors?.signal?.aborted===false,scripts:" +
             ids + ".map(id=>{const s=r?.scripts?.[id];return {id,status:s?.status??'missing',hash:s?.fingerprint??''}})}})()";
         var reply = await state.Session.SendAsync("Runtime.evaluate", new { expression, returnByValue = true }, cancellationToken).ConfigureAwait(false);
         var value = reply.GetProperty("result").GetProperty("value");
@@ -71,6 +72,10 @@ internal sealed class LoaderHostBridge : IAsyncDisposable
         {
             var found = actual.TryGetValue(descriptor.Id, out var row);
             var status = found ? row.GetProperty("status").GetString()! : "missing";
+            // A new document may have run the registered script without the private restore prelude.
+            if (ProjectColorStore.Supports(descriptor) &&
+                (!value.TryGetProperty("colorHook", out var hook) || hook.ValueKind != JsonValueKind.True))
+                status = "missing";
             var hash = found ? row.GetProperty("hash").GetString() : null;
             complete &= status != "missing" && hash == descriptor.Fingerprint;
             scripts.Add(new ScriptLoadResult(descriptor.Id, descriptor.Version, descriptor.Fingerprint, "granted",
@@ -182,7 +187,7 @@ internal sealed class LoaderHostBridge : IAsyncDisposable
             return;
         }
 
-        _ = Task.Run(() => DispatchBindingAsync(targetId, parameters));
+        _ = DispatchBindingAsync(targetId, parameters);
     }
 
     private async Task DispatchBindingAsync(string targetId, JsonElement parameters)
@@ -213,6 +218,7 @@ internal sealed class LoaderHostBridge : IAsyncDisposable
             var command = root.GetProperty("command").GetString();
             if (command is not (
                 "get_app_status" or
+                "save_project_colors" or
                 "list_plugins" or
                 "set_plugin_enabled" or
                 "reload_scripts" or
@@ -256,7 +262,11 @@ internal sealed class LoaderHostBridge : IAsyncDisposable
                 throw new InvalidDataException("Bridge command payload must be an object.");
             }
 
-            var result = await dispatch(command!, payloadElement.Clone(), CancellationToken.None).ConfigureAwait(false);
+            // Enqueue color edits in socket arrival order, even for rapid consecutive picks.
+            var input = payloadElement.Clone();
+            var result = await (command == "save_project_colors"
+                ? dispatch(command, input, CancellationToken.None)
+                : Task.Run(() => dispatch(command!, input, CancellationToken.None))).ConfigureAwait(false);
             response = new { id = requestId, ok = true, result };
         }
         catch (Exception exception) when (exception is InvalidDataException or JsonException or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException or KeyNotFoundException or HttpRequestException or OperationCanceledException)

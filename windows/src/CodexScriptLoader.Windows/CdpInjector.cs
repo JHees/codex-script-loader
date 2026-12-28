@@ -6,11 +6,13 @@ namespace CodexScriptLoader.Windows;
 internal sealed class CdpInjector
 {
     private readonly CdpClient client;
+    private readonly ProjectColorStore? projectColors;
     private readonly Dictionary<string, string> registrationIds = new(StringComparer.Ordinal);
 
-    public CdpInjector(CdpClient client)
+    public CdpInjector(CdpClient client, ProjectColorStore? projectColors = null)
     {
         this.client = client;
+        this.projectColors = projectColors;
     }
 
     public async Task<IReadOnlyList<ScriptLoadResult>> InjectAsync(
@@ -20,6 +22,7 @@ internal sealed class CdpInjector
         CancellationToken cancellationToken)
     {
         var descriptorById = descriptors.ToDictionary(descriptor => descriptor.Id, StringComparer.Ordinal);
+        projectColors?.Authorize(descriptors);
         var results = new List<ScriptLoadResult>();
         foreach (var target in targets)
         {
@@ -46,9 +49,12 @@ internal sealed class CdpInjector
             var registrationId = registration.TryGetProperty("identifier", out var identifier) ? identifier.GetString() : null;
             try
             {
+                // Never register project names/IDs as a script for future documents or frames.
+                var prelude = projectColors is not null && CodexRendererUrl.IsAllowed(target.Url)
+                    ? await projectColors.PrepareAsync(cancellationToken).ConfigureAwait(false) : "";
                 var evaluation = await session.SendAsync("Runtime.evaluate", new
                 {
-                    expression = source,
+                    expression = prelude + source,
                     awaitPromise = false,
                     returnByValue = true,
                 }, cancellationToken).ConfigureAwait(false);
@@ -106,8 +112,10 @@ internal sealed class CdpInjector
 
     public async Task StopAllAsync(IReadOnlyList<CdpTarget> targets, CancellationToken cancellationToken)
     {
+        projectColors?.Authorize([]);
         const string source = """
         (() => {
+          globalThis.__codexLoaderProjectColors?.abort();
           const runtime = globalThis.__codexScriptLoader;
           if (!runtime?.scripts) return;
           for (const [id, record] of Object.entries(runtime.scripts)) {
