@@ -26,6 +26,7 @@ internal static partial class Program
             await TestGitHubPluginInstallAsync(testRoot);
             await TestHostCommandReloadAsync(testRoot);
             await TestBridgeRecoveryAsync();
+            TestRendererUrls();
             await TestRendererRuntimeRecoveryAsync(testRoot);
             await TestCommandWindowSelectionAsync();
             await TestRestartRegistrationAsync();
@@ -1141,9 +1142,10 @@ internal static partial class Program
     private static async Task TestSingleInstanceLockTransferAsync(string testRoot)
     {
         var paths = LoaderPaths.FromRoot(Path.Combine(testRoot, "instance-lock"));
-        await using var first = SingleInstanceCoordinator.Create(paths);
+        var pipeName = $"CodexScriptLoader.Tests.{Guid.NewGuid():N}";
+        await using var first = SingleInstanceCoordinator.Create(paths, pipeName);
         True(first.IsPrimary, "First host acquires releasable instance lock");
-        await using var candidate = SingleInstanceCoordinator.Create(paths);
+        await using var candidate = SingleInstanceCoordinator.Create(paths, pipeName);
         True(!candidate.IsPrimary, "Candidate waits without owning instance lock");
         await first.ReleaseOwnershipAsync();
         True(await candidate.TryAcquireAsync(TimeSpan.FromSeconds(2), CancellationToken.None), "Candidate acquires released instance lock");

@@ -1,3 +1,7 @@
+import { isCodexChatRenderer } from "./composer-host.mjs";
+
+export { isCodexChatRenderer };
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
 
 export function assertLoopbackEndpoint(endpoint) {
@@ -6,19 +10,6 @@ export function assertLoopbackEndpoint(endpoint) {
   const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (url.username || url.password || !LOOPBACK_HOSTS.has(hostname)) throw new Error("CDP endpoint must be loopback-only");
   return url;
-}
-
-export function isCodexChatRenderer(value) {
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "app:" || url.hostname !== "-" || url.port || url.username || url.password || url.hash ||
-        !["/index.html", "/detached-window.html"].includes(url.pathname)) return false;
-    if (!url.search) return true;
-    if ([...url.searchParams.keys()].length !== 1 || !url.searchParams.has("initialRoute")) return false;
-    const route = url.searchParams.get("initialRoute");
-    if (!route?.startsWith("/") || route.startsWith("//") || route.includes("\\")) return false;
-    return route.split(/[?#]/)[0] === (url.pathname === "/index.html" ? "/" : "/detached-window");
-  } catch { return false; }
 }
 
 export function isLikelyCodexTarget(target) {

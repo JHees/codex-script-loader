@@ -1,8 +1,8 @@
 # Codex Script Loader for Windows
 
-The Windows Loader uses a small stable NativeAOT launcher plus a versioned .NET 10 WinForms background host. The host launches the current user's Microsoft Store Codex package through `IApplicationActivationManager`, verifies the loopback CDP listener by package family, injects only into the exact `app://-/index.html` renderer target, and exits automatically after the managed Codex process disappears.
+The Windows Loader uses a small stable NativeAOT launcher plus a versioned .NET 10 WinForms background host. The host launches the current user's Microsoft Store Codex package through `IApplicationActivationManager`, verifies the loopback CDP listener by package family, injects into [verified Codex chat renderers](../docs/ARCHITECTURE.md#windows-chat-renderers), and exits automatically after the managed Codex process disappears.
 
-Starting the same executable again opens the diagnostic window through the current-user single-instance pipe. Starting it with `--reload` asks the running Loader to rebuild and inject its script plan without focusing or reloading the Codex window.
+Starting the same executable again opens the diagnostic window through the current-user single-instance pipe. Starting it with `--reload` asks the running Loader to rebuild and inject its script plan without focusing or reloading the Codex window. The diagnostic window shows the target's window kind and omits its route contents.
 
 The production path does not enumerate `C:\Program Files\WindowsApps` and does not start PowerShell, cmd, Node, tasklist, netstat, a service, a scheduled task, or an updater process. PowerShell files under `windows/scripts` are build-time tooling and are not included in the application package.
 

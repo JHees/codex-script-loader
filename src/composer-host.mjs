@@ -223,18 +223,8 @@ function createSubmissionReceipts() {
   });
 }
 
-function installComposerHost() {
-  const runtime = globalThis.__codexScriptLoader;
-  if (!runtime) return;
-  const revision = "composer-native-submission-16";
-  if (runtime.composerHost?.revision === revision) return;
-  runtime.composerHost?.stop();
-  const registrations = new Map();
-  const draftIds = new WeakMap();
-  let observer = null, timer = null;
-  let listening = false;
-  const fail = code => { throw Object.assign(new Error(code), { code }); };
-  function isCodexChatRenderer(value) {
+// Keep this shared CDP predicate inside the source extracted by the Windows host.
+function isCodexChatRenderer(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== "app:" || url.hostname !== "-" || url.port || url.username || url.password || url.hash ||
@@ -243,9 +233,27 @@ function installComposerHost() {
     if ([...url.searchParams.keys()].length !== 1 || !url.searchParams.has("initialRoute")) return false;
     const route = url.searchParams.get("initialRoute");
     if (!route?.startsWith("/") || route.startsWith("//") || route.includes("\\")) return false;
-    return route.split(/[?#]/)[0] === (url.pathname === "/index.html" ? "/" : "/detached-window");
+    const path = route.split(/[?#]/)[0];
+    if (url.pathname === "/detached-window.html") return path === "/detached-window";
+    if (path === "/") return true;
+    // Check the original prefix before URL normalization and the full route after decoding.
+    const raw = String(value);
+    return raw.startsWith("app://-/index.html?initialRoute=") && !/[&#\x00-\x20]/.test(raw) &&
+      /^\/(?:local|g\/g-p-[0-9a-fA-F]{32}\/c)\/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/.test(route);
   } catch { return false; }
 }
+
+function installComposerHost() {
+  const runtime = globalThis.__codexScriptLoader;
+  if (!runtime) return;
+  const revision = "composer-native-submission-18";
+  if (runtime.composerHost?.revision === revision) return;
+  runtime.composerHost?.stop();
+  const registrations = new Map();
+  const draftIds = new WeakMap();
+  let observer = null, timer = null;
+  let listening = false;
+  const fail = code => { throw Object.assign(new Error(code), { code }); };
   const sameIdentity = (a, b) => !!a && !!b && a.taskId === b.taskId && a.hostId === b.hostId && a.draftId === b.draftId;
   const outgoing = event => { for (const record of registrations.values()) record.receipts.outgoing(event.detail, event.__codexForwardedViaBridge === true); };
   const incoming = event => {
@@ -530,7 +538,7 @@ function installComposerHost() {
 }
 
 export function buildComposerHostSource() {
-  return `(() => { ${mountContextFold.toString()}\n${createSubmissionContext.toString()}\n${createSubmissionReceipts.toString()}\n${installComposerHost.toString()}\ninstallComposerHost(); })();`;
+  return `(() => { ${mountContextFold.toString()}\n${createSubmissionContext.toString()}\n${createSubmissionReceipts.toString()}\n${isCodexChatRenderer.toString()}\n${installComposerHost.toString()}\ninstallComposerHost(); })();`;
 }
 
-export { createSubmissionContext, createSubmissionReceipts, mountContextFold };
+export { createSubmissionContext, createSubmissionReceipts, isCodexChatRenderer, mountContextFold };

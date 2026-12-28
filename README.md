@@ -146,6 +146,8 @@ Production data lives under:
 
 Logs use UTF-8 JSON Lines. Diagnostic exports redact user-specific paths and unrelated command-line details.
 
+When you open a local Codex chat or a ChatGPT project chat in a new window, Loader automatically loads enabled plugins in that window. The [Windows renderer policy](docs/ARCHITECTURE.md#windows-chat-renderers) excludes avatar overlays and global dictation. Recovery logs and diagnostic exports identify the window by kind and omit its URL.
+
 The Windows host uses official package APIs to start Codex, keeps CDP on a random loopback port, and verifies the owning process and exact renderer target before injection. Codex application files remain untouched, and the launch path needs neither `WindowsApps` access nor administrator privileges.
 
 Online updates are fixed to the stable releases of `JHees/codex-script-loader`. The Loader follows the repository's `releases/latest` redirect with the Windows system `curl.exe`, constructs only the expected versioned asset names, and never calls the GitHub API. It verifies the tag, asset name, architecture, declared response size, official HTTPS download host, the archive's matching `.sha256` asset, safe ZIP structure, update protocol, and every payload file hash before staging. This GitHub Release + SHA-256 model detects corruption and mismatched assets, but it cannot protect against a release and its checksum file being replaced together; independent signing and Authenticode remain future hardening work.
@@ -203,7 +205,7 @@ module.exports = {
 
 `CodexScriptLoader.Command.exe plugin invoke --id <plugin-id> --operation <operation>` reads one UTF-8 JSON object from stdin and writes one structured JSON envelope to stdout. The operation must appear in the enabled plugin's `hostCommands.operations` manifest allowlist. Payloads and results are limited to 64 KiB and a call may wait up to 120 seconds.
 
-The client uses the existing current-user Loader pipe. Loader selects only its verified `app://-/index.html` renderer and evaluates a fixed invocation wrapper; callers cannot supply a CDP endpoint, target, method, selector, or JavaScript source. The command client is shipped beside the native Windows host in the active version directory.
+The client uses the existing current-user Loader pipe. Loader selects a [verified Codex chat renderer](docs/PLUGIN_SPEC.md#optional-host-commands) and evaluates a fixed invocation wrapper. Callers cannot supply a CDP endpoint, target, method, selector, or JavaScript source. The command client is shipped beside the native Windows host in the active version directory.
 
 A renderer plugin may additionally declare `trusted-input` and return the fixed `$loaderHostAction` `press-enter` directive from an allowlisted operation. Loader will press Enter once in its verified renderer session, then resume the same operation with the same payload. The caller cannot choose the key or request the action directly, and repeated or malformed action requests fail closed.
 

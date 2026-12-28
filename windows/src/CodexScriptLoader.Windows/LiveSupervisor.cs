@@ -233,7 +233,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             !task.TryGetProperty("taskId", out var id) || id.ValueKind != JsonValueKind.String)
         {
             if (targets.Count == 1) return targets[0];
-            var main = targets.Where(target => target.Url == "app://-/index.html").ToArray();
+            var main = targets.Where(target => CodexRendererUrl.Classify(target.Url) == CodexRendererKind.Main).ToArray();
             if (main.Length == 1) return main[0];
             throw new HostCommandException("RENDERER_UNAVAILABLE", "No unique primary renderer is available.");
         }
@@ -964,7 +964,12 @@ internal sealed class LiveSupervisor : IAsyncDisposable
                 injectedDescriptors = plan.Scripts;
                 lastInjectionAt = DateTimeOffset.UtcNow;
                 state = await bridge.ReadRuntimeAsync(target, injectedDescriptors, cancellationToken).ConfigureAwait(false);
-                logger.Info("renderer-runtime-restored", new { targetId = target.Id, target.Url, complete = state.Complete });
+                logger.Info("renderer-runtime-restored", new
+                {
+                    targetId = target.Id,
+                    renderer = CodexRendererUrl.Classify(target.Url).ToString(),
+                    complete = state.Complete,
+                });
                 if (!state.Complete) throw new InvalidOperationException("Renderer runtime did not initialize after repair.");
             }
             actual.AddRange(state.Scripts);

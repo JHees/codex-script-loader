@@ -119,6 +119,8 @@ Loader 在启动时登记并读回本机重启端口，然后移除原生窗口�
 
 生产数据位于 `%LOCALAPPDATA%\CodexScriptLoader`，包含 `config.json`、`scripts`、`quarantine`、`logs` 和 `state`。日志使用 UTF-8 JSON Lines，诊断摘要会脱敏用户路径和无关命令行。
 
+在新窗口中打开 Codex 本地聊天或 ChatGPT 项目聊天时，Loader 会在该窗口自动加载已启用的插件。[Windows 窗口识别规则](docs/ARCHITECTURE.md#windows-chat-renderers)仍排除头像浮层和全局听写窗口。恢复日志、诊断窗口和导出的诊断文本只显示目标窗口类型，省略包含项目及会话标识的页面地址。
+
 在线更新固定使用 `JHees/codex-script-loader` 的稳定版 Release。Loader 通过 Windows 系统 `curl.exe` 跟随仓库的 `releases/latest` 重定向，只构造预期的版本化资产名，完全不调用 GitHub API。它会核对 tag、资产名、架构、响应声明大小、GitHub 官方 HTTPS 下载主机、与压缩包同名的 `.sha256` 校验资产、ZIP 安全结构、协议版本及每个文件的哈希。GitHub Release + SHA-256 信任模型可以发现下载损坏和资产错配，但无法抵御 Release 与哈希文件被同时替换；独立签名与 Authenticode 留作后续安全增强。
 
 Windows 宿主通过官方包 API 启动 Codex，使用随机 loopback CDP 端口，并在注入前核对所属进程和目标 renderer。整个过程保持 Codex 应用文件不变，也不需要访问 `WindowsApps` 或申请管理员权限。
