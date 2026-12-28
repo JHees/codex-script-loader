@@ -2,12 +2,12 @@ using System.Text.RegularExpressions;
 
 namespace CodexScriptLoader.Core;
 
-public enum CodexRendererKind { Unknown, Main, Detached, Project }
+public enum CodexRendererKind { Unknown, Main, Detached, Project, Local }
 
 public static partial class CodexRendererUrl
 {
-    [GeneratedRegex(@"\A/g/g-p-[0-9a-fA-F]{32}/c/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\z")]
-    private static partial Regex ProjectChatRoute();
+    [GeneratedRegex(@"\A/(?:local|g/g-p-[0-9a-fA-F]{32}/c)/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\z")]
+    private static partial Regex ConversationRoute();
 
     public static bool IsAllowed(string value) => Classify(value) != CodexRendererKind.Unknown;
 
@@ -27,8 +27,9 @@ public static partial class CodexRendererUrl
         if (detached) return path == "/detached-window" ? CodexRendererKind.Detached : CodexRendererKind.Unknown;
         if (path == "/") return CodexRendererKind.Main;
         // Uri normalizes paths and unescapes query keys, so verify the original prefix too.
-        return value.StartsWith("app://-/index.html" + queryKey, StringComparison.Ordinal) &&
-            !value.AsSpan().ContainsAnyInRange('\0', ' ') && ProjectChatRoute().IsMatch(route)
-            ? CodexRendererKind.Project : CodexRendererKind.Unknown;
+        if (!value.StartsWith("app://-/index.html" + queryKey, StringComparison.Ordinal) ||
+            value.AsSpan().ContainsAnyInRange('\0', ' ') || !ConversationRoute().IsMatch(route))
+            return CodexRendererKind.Unknown;
+        return route.StartsWith("/local/", StringComparison.Ordinal) ? CodexRendererKind.Local : CodexRendererKind.Project;
     }
 }

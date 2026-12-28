@@ -146,7 +146,7 @@ Production data lives under:
 
 Logs use UTF-8 JSON Lines. Diagnostic exports redact user-specific paths and unrelated command-line details.
 
-When you open a project chat in a new window, Loader automatically loads enabled plugins in that window. The [Windows renderer policy](docs/ARCHITECTURE.md#windows-chat-renderers) excludes avatar overlays and global dictation. Recovery logs and diagnostic exports identify the window by kind and omit its URL.
+When you open a local Codex chat or a ChatGPT project chat in a new window, Loader automatically loads enabled plugins in that window. The [Windows renderer policy](docs/ARCHITECTURE.md#windows-chat-renderers) excludes avatar overlays and global dictation. Recovery logs and diagnostic exports identify the window by kind and omit its URL.
 
 The Windows host uses official package APIs to start Codex, keeps CDP on a random loopback port, and verifies the owning process and exact renderer target before injection. Codex application files remain untouched, and the launch path needs neither `WindowsApps` access nor administrator privileges.
 

@@ -139,13 +139,45 @@ test("managed chat URLs exclude overlays and external pages", () => {
 
 const projectRoute = "/g/g-p-0123456789abcdef0123456789ABCDEF/c/12345678-90ab-4cde-8fab-0123456789ab";
 const projectUrl = "app://-/index.html?initialRoute=" + encodeURIComponent(projectRoute);
+const localRoute = "/local/12345678-90AB-4cde-8fab-0123456789ab";
+const localUrl = "app://-/index.html?initialRoute=" + encodeURIComponent(localRoute);
 
-test("CDP selects both main and project chat pages alongside auxiliary targets", () => {
+test("CDP selects main, detached, project and local chat pages alongside auxiliary targets", () => {
   const project = { ...targets[0], id: "project", url: projectUrl };
+  const local = { ...targets[0], id: "local", url: localUrl };
+  const detached = { ...targets[0], id: "detached", url: "app://-/detached-window.html" };
   const dictation = { ...targets[0], id: "dictation", url: "app://-/index.html?initialRoute=%2Fglobal-dictation" };
-  assert.deepEqual(pickCodexTargets([...targets, project, dictation]), [targets[0], project]);
+  assert.deepEqual(pickCodexTargets([...targets, project, local, detached, dictation]), [targets[0], project, local, detached]);
   assert.equal(isCodexChatRenderer("app://-/index.html?initialRoute=" + projectRoute), true);
   assert.equal(isCodexChatRenderer("app://-/index.html?initialRoute=%2F"), true);
+});
+
+test("local chat accepts encoded and unencoded UUID routes", () => {
+  for (const url of [localUrl, "app://-/index.html?initialRoute=" + localRoute]) {
+    assert.equal(isCodexChatRenderer(url), true, url);
+  }
+});
+
+test("local chat requires a single complete route on the main page", () => {
+  for (const url of [
+    localUrl.replace("app:", "https:"),
+    localUrl.replace("://-", "://other"),
+    localUrl.replace("://-", "://-:9229"),
+    localUrl.replace("://-", "://user:pass@-"),
+    localUrl.replace("index.html", "detached-window.html"),
+    localUrl.replace("index.html", "other/../index.html"),
+    localUrl.replace("index.html", "%69ndex.html"),
+    localUrl.replace("initialRoute", "initial%52oute"),
+    localUrl.replaceAll("%2F", "%252F"),
+    localUrl.replace("%2Flocal", "%2FLocal"),
+    localUrl.replace("%2Flocal", "%2Flocal%2F."),
+    localUrl.replace("-90AB-", "-90AZ-"),
+    localUrl.slice(0, -1),
+    localUrl + "%2F", localUrl + "%2Fextra", localUrl + "%0A", localUrl + "%ZZ",
+    localUrl + "?", localUrl + "%3Fextra%3D1", localUrl + "%23fragment",
+    localUrl + "#", localUrl + "#fragment", localUrl + " ", localUrl + "\t",
+    localUrl + "&initialRoute=%2F", localUrl + "&extra=1", localUrl + "&",
+  ]) assert.equal(isCodexChatRenderer(url), false, url);
 });
 
 test("project chat requires a single complete route on the main page", () => {

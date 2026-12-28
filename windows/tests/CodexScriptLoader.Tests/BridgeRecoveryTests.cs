@@ -14,8 +14,10 @@ internal static partial class Program
     private const string ProjectId = "0123456789abcdef0123456789ABCDEF";
     private const string ConversationId = "12345678-90ab-4cde-8fab-0123456789ab";
     private const string ProjectRoute = $"/g/g-p-{ProjectId}/c/{ConversationId}";
+    private const string LocalRoute = $"/local/{ConversationId}";
     private const string RoutePrefix = "app://-/index.html?initialRoute=";
     private static readonly string ProjectUrl = RoutePrefix + Uri.EscapeDataString(ProjectRoute);
+    private static readonly string LocalUrl = RoutePrefix + Uri.EscapeDataString(LocalRoute);
 
     private static async Task TestBridgeRecoveryAsync()
     {
@@ -119,10 +121,27 @@ internal static partial class Program
         Equal(2, server.InjectionsByPath["/project"], "No extra injection into the project window");
         Equal(plan.Scripts.Count, supervisor.Snapshot.Scripts.Count, "Only the main chat remains");
 
-        await CheckProjectDiagnosticsAsync(logger.CurrentPath, supervisor.Snapshot, project, server.Port);
+        var local = new CdpTarget("local", "page", LocalUrl, $"ws://127.0.0.1:{server.Port}/local");
+        server.Targets = [reopened, project, local, local with { Id = "voice", Url = RoutePrefix + "%2Fglobal-dictation" }];
+        chats = await client.GetCodexTargetsAsync(server.Token);
+        True(chats.SequenceEqual([reopened, project, local]), "Discovery includes local and project chats alongside the main window");
+        await Sync(chats);
+        Equal(3 * plan.Scripts.Count, supervisor.Snapshot.Scripts.Count, "Three independent chat runtimes");
+        Equal(1, server.InjectionsByPath["/local"], "Local chat injected once");
+        True(server.RuntimePresent.TryRemove("/local", out _), "Local chat received the runtime");
+        await Sync(chats);
+        Equal(2, server.InjectionsByPath["/local"], "A replaced local document is restored once");
+        Equal(2, server.InjectionsByPath["/project"], "Local recovery preserves the project runtime");
+        Equal(1, server.InjectionsByPath["/reopened"], "Local recovery preserves the main runtime");
+        server.Targets = [local];
+        await Sync(await client.GetCodexTargetsAsync(server.Token));
+        Equal(plan.Scripts.Count, supervisor.Snapshot.Scripts.Count, "Local chat stays managed on its own");
+
+        await CheckChatDiagnosticsAsync(logger.CurrentPath, supervisor.Snapshot, project, server.Port, "Project", ProjectRoute);
+        await CheckChatDiagnosticsAsync(logger.CurrentPath, supervisor.Snapshot, local, server.Port, "Local", LocalRoute);
     }
 
-    private static async Task CheckProjectDiagnosticsAsync(string logPath, DiagnosticSnapshot state, CdpTarget project, int port)
+    private static async Task CheckChatDiagnosticsAsync(string logPath, DiagnosticSnapshot state, CdpTarget chat, int port, string kind, string route)
     {
         using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         using var reader = new StreamReader(stream);
@@ -132,27 +151,37 @@ internal static partial class Program
             .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
             .Where(entry => entry.GetProperty("event").GetString() == "renderer-runtime-restored")
             .Select(entry => entry.GetProperty("detail"))
-            .Where(detail => detail.GetProperty("targetId").GetString() == project.Id).ToArray();
-        Equal(2, restores.Length, "Both project injections are logged");
-        True(restores.All(detail => detail.GetProperty("renderer").GetString() == "Project" && detail.GetProperty("complete").GetBoolean()),
+            .Where(detail => detail.GetProperty("targetId").GetString() == chat.Id).ToArray();
+        Equal(2, restores.Length, $"Both {kind} injections are logged");
+        True(restores.All(detail => detail.GetProperty("renderer").GetString() == kind && detail.GetProperty("complete").GetBoolean()),
             "Recovery logs retain the renderer kind and outcome");
 
         var snapshot = state with
         {
-            Cdp = new CdpEndpointIdentity("127.0.0.1", port, 42, "fixture", project.Url),
-            LastError = "Unable to load " + RoutePrefix + ProjectRoute
+            Cdp = new CdpEndpointIdentity("127.0.0.1", port, 42, "fixture", chat.Url),
+            LastError = "Unable to load " + RoutePrefix + route
         };
         var diagnostics = DiagnosticsForm.FormatSnapshot(snapshot, logPath);
         AssertNoProjectRoute(diagnostics);
-        True(diagnostics.Contains("target=Project"), "Diagnostic display and export retain the renderer kind");
-        Equal(project.Url, snapshot.Cdp.TargetUrl, "Formatting preserves the verified endpoint for handoff");
-        AssertNoProjectRoute(JsonlLogger.Redact("Renderer failed: " + project.Url));
+        True(diagnostics.Contains($"target={kind}"), "Diagnostic display and export retain the renderer kind");
+        Equal(chat.Url, snapshot.Cdp.TargetUrl, "Formatting preserves the verified endpoint for handoff");
+        AssertNoProjectRoute(JsonlLogger.Redact("Renderer failed: " + chat.Url));
     }
 
     private static void TestRendererUrls()
     {
         const string prefix = RoutePrefix;
         var projectUrl = ProjectUrl;
+        Equal(CodexRendererKind.Local, CodexRendererUrl.Classify(LocalUrl), "Native policy accepts an encoded local chat route");
+        True(CodexRendererUrl.IsAllowed(prefix + LocalRoute), "Native policy accepts a literal local chat route");
+        foreach (var url in new[]
+        {
+            LocalUrl.Replace("index.html", "detached-window.html"), LocalUrl.Replace("index.html", "other/../index.html"),
+            LocalUrl.Replace("initialRoute", "initial%52oute"), LocalUrl.Replace("://-", "://other"),
+            LocalUrl.Replace("%2F", "%252F"), LocalUrl.Replace("-90ab-", "-90az-"), LocalUrl[..^1],
+            LocalUrl + "&extra=1", LocalUrl + "&initialRoute=/", LocalUrl + "#fragment", LocalUrl + "%2Fextra",
+            LocalUrl + "%3Fextra%3D1", LocalUrl + "%0A", LocalUrl + "%23fragment", prefix + "/local/new"
+        }) True(!CodexRendererUrl.IsAllowed(url), $"Native policy rejects {url}");
         True(CodexRendererUrl.IsAllowed(prefix + ProjectRoute), "Native policy accepts a literal project route");
         True(CodexRendererUrl.IsAllowed(prefix + "%2F"), "Native policy accepts the root route");
         foreach (var url in new[]
@@ -192,6 +221,7 @@ internal static partial class Program
             new object[] { targets ?? [main, detached], JsonSerializer.Deserialize<JsonElement>(json), allowBackground, server.Token })!;
         Equal(main, await Select("{}"), "Context-free command uses primary chat");
         Equal(main, await Select("{\"task\":null}"), "Malformed task context does not crash routing");
+        var local = new CdpTarget("local", "page", LocalUrl, $"ws://127.0.0.1:{server.Port}/local");
         var project = new CdpTarget("project", "page", ProjectUrl, $"ws://127.0.0.1:{server.Port}/project");
         foreach (var suffix in new[] { "", "?initialRoute=/", "?initialRoute=%2F" })
         {
@@ -200,9 +230,12 @@ internal static partial class Program
             Equal(root, await Select("{}", targets: [root, detached, project]), "Selection is independent of target order");
         }
         Equal(project, await Select("{}", targets: [project]), "A single project chat is usable on its own");
+        Equal(local, await Select("{}", targets: [local]), "A single local chat is usable on its own");
+        Equal(main, await Select("{}", targets: [local, main, project]), "Main window retains priority over local and project chats");
         foreach (var windows in new CdpTarget[][]
         {
             [project, detached],
+            [project, local],
             [project, project with { Id = "other-project" }],
             [main, main with { Id = "other-root", Url = main.Url + "?initialRoute=%2F" }, project]
         })
@@ -214,6 +247,8 @@ internal static partial class Program
         server.CommandContexts["/renderer"] = new { matches = false, visible = true, focused = true };
         server.CommandContexts["/project"] = new { matches = true, visible = true, focused = false };
         Equal(project, await Select(payload, targets: [main, project]), "A matching task still selects the project chat");
+        server.CommandContexts["/local"] = new { matches = true, visible = true, focused = false };
+        Equal(local, await Select(payload, targets: [main, local]), "A matching task selects its local chat");
         server.CommandContexts["/detached"] = new { matches = true, visible = true, focused = false };
         Equal(detached, await Select(payload), "Task context routes to detached chat instead of focused unrelated main");
         server.CommandContexts["/renderer"] = new { matches = true, visible = true, focused = true };

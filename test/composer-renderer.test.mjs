@@ -78,6 +78,61 @@ test("both composer host builds recognize project chats at startup and reject in
   }
 });
 
+const localRoute = "/local/12345678-90AB-4cde-8fab-0123456789ab";
+const localUrl = "app://-/index.html?initialRoute=" + encodeURIComponent(localRoute);
+
+test("both composer host builds recognize local chats without crossing windows", () => {
+  for (const source of [buildComposerHostSource(), windowsComposerSource()]) {
+    const encoded = fixture(source, localUrl);
+    const unencoded = fixture(source, "app://-/index.html?initialRoute=" + localRoute);
+    encoded.taskProps.conversationId = "encoded-window-task";
+    unencoded.taskProps.conversationId = "unencoded-window-task";
+
+    assert.equal(encoded.host.getContext()?.taskId, "encoded-window-task");
+    assert.equal(unencoded.host.getContext()?.taskId, "unencoded-window-task");
+    assert.equal(encoded.host.hasMountedTask("local", "encoded-window-task"), true);
+    assert.equal(unencoded.host.hasMountedTask("local", "unencoded-window-task"), true);
+    assert.equal(encoded.host.hasMountedTask("local", "unencoded-window-task"), false);
+    assert.equal(unencoded.host.hasMountedTask("local", "encoded-window-task"), false);
+
+    for (const href of [
+      "app://-/index.html?initialRoute=%2Favatar-overlay",
+      "app://-/index.html?initialRoute=%2Fglobal-dictation",
+      localUrl.replace("index.html", "detached-window.html"),
+      localUrl.replace("index.html", "other/../index.html"),
+      localUrl + "&initialRoute=%2F", localUrl + "&extra=1",
+      localUrl + "%3Fextra%3D1", localUrl + "%2Fextra", localUrl.slice(0, -1),
+    ]) {
+      const direct = fixture(source, href);
+      assert.equal(direct.host.getContext(), null, href);
+      assert.equal(direct.host.hasMountedTask("local", "task-a"), false, href);
+      encoded.context.location.href = href;
+      assert.equal(encoded.host.getContext(), null, href);
+      assert.equal(encoded.host.hasMountedTask("local", "encoded-window-task"), false, href);
+      assert.equal(unencoded.host.getContext()?.taskId, "unencoded-window-task", href);
+    }
+    encoded.context.location.href = localUrl;
+    assert.equal(encoded.host.getContext()?.taskId, "encoded-window-task");
+  }
+});
+
+test("both composer host builds replace the previous revision for local chats", () => {
+  for (const source of [buildComposerHostSource(), windowsComposerSource()]) {
+    const f = fixture(source, localUrl);
+    f.host.stop();
+    let stops = 0;
+    const previous = { revision: "composer-native-submission-17", stop() { stops++; } };
+    f.context.__codexScriptLoader.composerHost = previous;
+
+    vm.runInContext(source, f.context);
+
+    const current = f.context.__codexScriptLoader.composerHost;
+    assert.equal(stops, 1);
+    assert.notEqual(current, previous);
+    assert.equal(current.getContext()?.taskId, "task-a");
+  }
+});
+
 test("background task ownership does not grant a visible composer", () => {
   const f = fixture(windowsComposerSource());
   f.view.dom.getClientRects = () => [];

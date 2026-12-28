@@ -239,14 +239,14 @@ function isCodexChatRenderer(value) {
     // Check the original prefix before URL normalization and the full route after decoding.
     const raw = String(value);
     return raw.startsWith("app://-/index.html?initialRoute=") && !/[&#\x00-\x20]/.test(raw) &&
-      /^\/g\/g-p-[0-9a-fA-F]{32}\/c\/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/.test(route);
+      /^\/(?:local|g\/g-p-[0-9a-fA-F]{32}\/c)\/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$/.test(route);
   } catch { return false; }
 }
 
 function installComposerHost() {
   const runtime = globalThis.__codexScriptLoader;
   if (!runtime) return;
-  const revision = "composer-native-submission-17";
+  const revision = "composer-native-submission-18";
   if (runtime.composerHost?.revision === revision) return;
   runtime.composerHost?.stop();
   const registrations = new Map();

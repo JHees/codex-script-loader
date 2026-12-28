@@ -65,9 +65,11 @@ The supervisor accepts the root `app://-/index.html` page with no query or with
 `app://-/detached-window.html` with no query or with `initialRoute` targeting
 `/detached-window`.
 
-A separate project chat window uses `app://-/index.html?initialRoute=…` with
-exactly one query parameter. Its decoded route must match
-`/g/g-p-<32 hex digits>/c/<8-4-4-4-12 hex digits>` in full. Extra query
+Separate chat windows use `app://-/index.html?initialRoute=…` with exactly one
+query parameter. Local Codex chats use `/local/<UUID>` and ChatGPT project
+chats use `/g/g-p-<32 hex digits>/c/<UUID>`. Each UUID consists of five groups
+of 8, 4, 4, 4, and 12 hexadecimal digits separated by hyphens.
+The decoded route must match one of these paths in full. Extra query
 parameters, route suffixes, and fragments are excluded. Auxiliary pages such as
 avatar overlays and global dictation, as well as external pages, are ineligible
 for chat injection and command routing.
