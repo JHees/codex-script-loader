@@ -83,3 +83,32 @@ test("never overwrites an existing paragraph renderer or a later owner's props",
   f.view.composing=true;delete f.view.nodeViews.paragraph;
   assert.equal(mountContextFold(f.view,"owned","Summary",()=>{}),null);
 });
+
+test("changing the language updates a mounted fold without changing the draft or expansion", () => {
+  const f = fixture();
+  let listener = null;
+  const settingsHost = {
+    composerLabels: { remove: "Remove", showMore: "More", showLess: "Less" },
+    subscribeLanguage(fn) { listener = fn; return () => { listener = null; }; },
+  };
+  const previous = globalThis.__codexScriptLoader;
+  globalThis.__codexScriptLoader = { settingsHost };
+  try {
+    const fold = mountContextFold(f.view, "owned", "Summary", () => {});
+    const rendered = f.view.props.nodeViews.paragraph(f.node("owned"), f.view, () => 10);
+    const [title, toggle, erase] = rendered.dom.children[0].children;
+    toggle.onclick();
+    settingsHost.composerLabels = { remove: "削除", showLess: "折りたたむ" };
+    listener();
+    assert.equal(title.textContent, "Summary");
+    assert.equal(toggle.textContent, "折りたたむ");
+    assert.equal(erase.textContent, "削除");
+    assert.equal(rendered.contentDOM.hidden, false);
+    rendered.destroy();
+    assert.equal(listener, null);
+    fold.stop();
+  } finally {
+    if (previous === undefined) delete globalThis.__codexScriptLoader;
+    else globalThis.__codexScriptLoader = previous;
+  }
+});

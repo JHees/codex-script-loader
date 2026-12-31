@@ -6,7 +6,7 @@
 
 **打开 Codex 调试入口，加载用户脚本，并自动管理注入、重载与清理。**
 
-[![Version](https://img.shields.io/badge/version-0.6.7-f97316)](https://github.com/JHees/codex-script-loader)
+[![Version](https://img.shields.io/badge/version-0.6.8-f97316)](https://github.com/JHees/codex-script-loader)
 [![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=windows11)](#系统要求)
 [![macOS](https://img.shields.io/badge/macOS-未测试-999999?logo=apple)](#平台支持)
 [![.NET](https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet)](global.json)
@@ -56,7 +56,7 @@ Windows 使用无控制台、无托盘图标的原生 .NET 10 后台宿主，是
 
 0.5.3 新增默认关闭、逐插件启用的 GitHub Release 更新。声明更新源的第三方插件会被独立扫描，通过相同的受限传输下载，经强制 `.sha256` 校验后以事务方式替换并原位重载。Loader 自有的示例插件仍随 Loader 打包，不进入第三方更新流程。
 
-0.6.7 修复了 Windows 上在新窗口打开 Codex 本地聊天或 ChatGPT 项目聊天时插件未加载的问题。[发布说明](docs/RELEASE-0.6.7.md)
+0.6.8 为 Loader 和兼容插件新增统一语言设置，默认跟随 Codex，也可手动选择八种语言之一。[发布说明](docs/RELEASE-0.6.8.md)
 
 0.5.10 新增 **从 GitHub 安装**、已校验的同 ID 插件替换、插件附带 Skill 的一包安装，以及按操作白名单调用 renderer 插件的原生命令客户端。标准安装可沿用在线宿主更新，无需重新手工安装；启动器与接管协议保持不变。插件自动更新仍需单独开启。新增的 GitHub 安装入口仅使用公开 Release API 发现安装资产，不读取 GitHub 登录凭据。
 
@@ -77,12 +77,12 @@ build/
 ├── app/active.json
 ├── app/previous.json
 ├── app/update-manifest.json
-├── app/versions/0.6.7/win-x64/               # 完整 Loader 宿主
-├── CodexScriptLoader-0.6.7-windows-x64-setup.exe
-├── CodexScriptLoader-0.6.7-windows-x64-setup.exe.sha256
-├── CodexScriptLoader-0.6.7-windows-x64.zip
-├── CodexScriptLoader-0.6.7-windows-x64.zip.sha256
-└── CodexScriptLoader-0.6.7-x64.spdx.json
+├── app/versions/0.6.8/win-x64/               # 完整 Loader 宿主
+├── CodexScriptLoader-0.6.8-windows-x64-setup.exe
+├── CodexScriptLoader-0.6.8-windows-x64-setup.exe.sha256
+├── CodexScriptLoader-0.6.8-windows-x64.zip
+├── CodexScriptLoader-0.6.8-windows-x64.zip.sha256
+└── CodexScriptLoader-0.6.8-x64.spdx.json
 ```
 
 ### macOS live runtime（尚未测试）
@@ -130,6 +130,8 @@ Windows 宿主通过官方包 API 启动 Codex，使用随机 loopback CDP 端�
 ## 脚本包
 
 已安装插件统一在 **Codex 设置 → Script-Loader → 设置** 中管理。该页面展示实时状态，支持启用/禁用、单个或全部重载、本地文件夹/ZIP 安装、隔离与恢复、检查更新，以及受控的 Codex 重启。声明了设置页的插件会直接列在“设置”入口下方。
+
+在 **Codex 设置 → Script-Loader → 设置** 顶部选择 **语言**。默认跟随 Codex，也可以手动选择简体中文、英语、日语、韩语、西班牙语、法语、德语或巴西葡萄牙语。共享本地存储的窗口会同步选择。[接入语言接口的插件](docs/PLUGIN_SPEC.md#shared-interface-language) 会收到同一语言设置，翻译由各插件提供。
 
 原生 Windows Loader 还提供 **从 GitHub 安装**：粘贴公开仓库地址、`releases/latest`、`releases/tag/v1.2.3` 或正式 Release 的 ZIP 下载链接即可。它使用无需登录的 GitHub Release API 发现资产，通过系统 `curl.exe` 下载 ZIP 和同名 `.sha256`，核对哈希、包内版本、更新仓库和资产名，再显示插件权限与安装确认。多个合格 ZIP 会先让你选择；源码归档、私有仓库和预发布版不受支持。下载/校验最长等待 120 秒，失败不会自动重试，也不会删除现有插件。
 

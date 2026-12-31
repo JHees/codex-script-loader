@@ -16,7 +16,7 @@ const flatten = node => [node, ...node.children.flatMap(flatten)];
 test("project introduction stays inside settings with bilingual copy and accessible external links", () => {
   for (const lang of ["zh-CN", "en"]) {
     const document = { documentElement: { lang }, createElement: tag => new Node(tag) };
-    const context = vm.createContext({ document, version: "0.6.7",
+    const context = vm.createContext({ document, locale: lang.split("-")[0], version: "0.6.8",
       loaderIcon() {}, helpIcon() {}, renderLoaderPage() {}, pluginEntries: () => [{ id: "example:main" }],
     });
     vm.runInContext(source.slice(source.indexOf("  function loaderLabels()"), source.indexOf("  function settingsCard()")), context);
@@ -36,6 +36,6 @@ test("project introduction stays inside settings with bilingual copy and accessi
       assert.ok(link["aria-label"] || link.textContent);
     }
     assert.ok(flatten(root).some(node => /Star/.test(node.textContent)));
-    assert.match(source, /root\.append\(updateSection, pluginsSection, diagnosticsSection, createProjectFooter\(\)\)/);
+    assert.match(source, /root\.append\(languageCard, updateSection, pluginsSection, diagnosticsSection, createProjectFooter\(\)\)/);
   }
 });

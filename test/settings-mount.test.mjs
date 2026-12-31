@@ -49,7 +49,7 @@ test('native settings identity works across languages and selects the nav instea
 });
 
 test('a stale settings button cannot activate after its sidebar has become a chat sidebar',()=>{
-  const activate=source.slice(source.indexOf('  function activate(id)'),source.indexOf('  function scheduleSync()'));
+  const activate=source.slice(source.indexOf('  function activate(id,'),source.indexOf('  function scheduleSync()'));
   const run=vm.runInNewContext(`${activate}\nactivate`,{
     stopped:false,combinedEntries:()=>[{id:'example:main'}],sidebarRoot:{},findSidebar:()=>null,
     findContentArea:()=>{throw Error('must reject the stale sidebar before touching content');},
@@ -58,7 +58,7 @@ test('a stale settings button cannot activate after its sidebar has become a cha
 });
 
 test('unmount restores native content and releases the old navigation, panel and click handler',()=>{
-  const routines=source.slice(source.indexOf('  function restoreNative()'),source.indexOf('  function activate(id)'));
+  const routines=source.slice(source.indexOf('  function restoreNative()'),source.indexOf('  function activate(id,'));
   let teardowns=0,removed=0,listenerRemoved=0;
   class Node {}
   const native=new Node();native.style={display:'none'};native.dataset={codexLoaderPreviousDisplay:'grid'};

@@ -6,7 +6,7 @@
 
 **Open Codex for user scripts, with automatic injection, reload, and cleanup.**
 
-[![Version](https://img.shields.io/badge/version-0.6.7-f97316)](https://github.com/JHees/codex-script-loader)
+[![Version](https://img.shields.io/badge/version-0.6.8-f97316)](https://github.com/JHees/codex-script-loader)
 [![Windows](https://img.shields.io/badge/Windows-11-0078d4?logo=windows11)](#requirements)
 [![macOS](https://img.shields.io/badge/macOS-untested-999999?logo=apple)](#platform-support)
 [![.NET](https://img.shields.io/badge/.NET-10-512bd4?logo=dotnet)](global.json)
@@ -58,7 +58,7 @@ Version 0.5.2 isolates update errors inside the update card and uses the Windows
 
 Version 0.5.3 adds opt-in, per-plugin GitHub Release updates. Update-aware third-party plugins are scanned independently, downloaded through the same restricted transport, verified against a required `.sha256` asset, replaced transactionally, and reloaded in place. The Loader-owned example plugin remains bundled and is not part of the third-party update flow.
 
-Version 0.6.7 loads enabled plugins when you open a local Codex chat or a ChatGPT project chat in a new window on Windows. [Release notes](docs/RELEASE-0.6.7.md)
+Version 0.6.8 adds a shared language setting for Loader and compatible plugins. Choose one of eight languages or follow Codex. [Release notes](docs/RELEASE-0.6.8.md)
 
 Version 0.5.10 added **Install from GitHub**, verified same-ID package replacement,
 single-package optional agent Skills, and an allowlisted native command client
@@ -84,12 +84,12 @@ build/
 ├── app/active.json
 ├── app/previous.json
 ├── app/update-manifest.json
-├── app/versions/0.6.7/win-x64/               # complete Loader host
-├── CodexScriptLoader-0.6.7-windows-x64-setup.exe
-├── CodexScriptLoader-0.6.7-windows-x64-setup.exe.sha256
-├── CodexScriptLoader-0.6.7-windows-x64.zip
-├── CodexScriptLoader-0.6.7-windows-x64.zip.sha256
-└── CodexScriptLoader-0.6.7-x64.spdx.json
+├── app/versions/0.6.8/win-x64/               # complete Loader host
+├── CodexScriptLoader-0.6.8-windows-x64-setup.exe
+├── CodexScriptLoader-0.6.8-windows-x64-setup.exe.sha256
+├── CodexScriptLoader-0.6.8-windows-x64.zip
+├── CodexScriptLoader-0.6.8-windows-x64.zip.sha256
+└── CodexScriptLoader-0.6.8-x64.spdx.json
 ```
 
 The setup executable at the top of `build` is the normal local installation entry. The `build\app` directory is packaging payload, not the recommended launch path. The installer keeps scripts and settings under `%LOCALAPPDATA%\CodexScriptLoader` when upgrading or uninstalling.
@@ -155,6 +155,8 @@ Online updates are fixed to the stable releases of `JHees/codex-script-loader`. 
 ## Script packages
 
 Installed plugins are managed under **Codex Settings → Script-Loader → Settings**. The page shows live status, supports enable/disable, targeted or full reload, local folder/ZIP installation, quarantine and restore, update checks, and a controlled Codex restart. Plugins that declare a settings page appear directly below the Settings entry.
+
+**Language** is the first option in **Codex Settings → Script-Loader → Settings**. It follows Codex by default. You can select English, Simplified Chinese, Japanese, Korean, Spanish, French, German or Brazilian Portuguese. Windows sharing local storage use the same selection. [Compatible plugins](docs/PLUGIN_SPEC.md#shared-interface-language) receive it automatically. Each plugin provides its own translations.
 
 The native Windows Loader also offers **Install from GitHub**. Paste a public repository URL, `releases/latest`, `releases/tag/v1.2.3`, or a Release ZIP download link. It discovers assets through the unauthenticated GitHub Releases API, downloads the ZIP and matching `.sha256` with system `curl.exe`, verifies the hash and manifest version/repository/asset name, then asks you to confirm permissions and installation. Multiple eligible ZIPs require a selection. Source archives, private repositories, and prereleases are not supported. Download and verification have a 120-second deadline; failures do not trigger automatic retries or remove installed plugins.
 

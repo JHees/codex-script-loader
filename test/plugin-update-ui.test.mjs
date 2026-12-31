@@ -17,7 +17,7 @@ function harness() {
   const dialogs = [], actions = [];
   const context = vm.createContext({
     document: { documentElement: { lang: "zh-CN" }, createElement: tag => new Element(tag) },
-    busy: false, connected: true, disposed: false, pluginOperationIds: new Set(),
+    locale: "zh", busy: false, connected: true, disposed: false, pluginOperationIds: new Set(),
     actionButton(text) { const button = new Element("button"); button.textContent = text; return button; },
     formatTime: value => value || "—", showDialog: async spec => { dialogs.push(spec); return "cancel"; },
     runPluginAction: (plugin, action) => actions.push(action),

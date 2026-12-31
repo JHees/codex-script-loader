@@ -1,4 +1,4 @@
-const SETTINGS_HOST_VERSION = "0.6.7";
+const SETTINGS_HOST_VERSION = "0.6.8";
 
 /*
  * Renderer-only settings host inspired by b-nnett/codex-plusplus.
@@ -11,7 +11,7 @@ function installSettingsHost(version) {
   // Using the approved mark as a mask keeps the sidebar icon aligned with
   // Codex's currentColor-based system settings icons in light and dark themes.
   const loaderBrandMask = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAEYSURBVDhP7dK9K4ZhFMfxj1LkJQMp5CULEjYZFH+ASZn8DwaDyWSRySSLyWgQk1UGYhIZDLIgWQwmyUtXnXJ39eh5PKN8l7vfOdc517nu3+GvUIs21OeJakmNrnCD1jxZLUd4w2ye+C018d3GA2ayfMX04hIDoQ9whjE0ZWfL0oNn7IZewCO6sYFrNGQ1P9KBJ+yEnsI7JkM34xgXaCnUlSS5eYu9Qmwd94WGibRGpzgp/OOSpGe8YLMQm48Ji7HEFu7KNUyM4BUroeuwhg8MRyxd8hkGVcR4FCyFTk9M06xiKHJzWU1ZkhmpcCImSUYt4jAaV8VgOLmPczSiMz/0G7owGnu3jOnYxapJ0/ShHf1hWNrTf775Amv8Ll/zMvAfAAAAAElFTkSuQmCC";
-  const implementationRevision = "settings-footer-16";
+  const implementationRevision = "settings-language-17";
   const current = runtime.settingsHost;
   if (current?.version === version && current?.implementationRevision === implementationRevision) {
     current.start();
@@ -48,6 +48,98 @@ function installSettingsHost(version) {
   let managementRefreshTimer = 0;
   let openingPage = null;
   let stopped = false;
+
+  const languageNames = { zh: "简体中文", en: "English", ja: "日本語", ko: "한국어", es: "Español", fr: "Français", de: "Deutsch", pt: "Português (Brasil)" };
+  const languageKey = "codex-script-loader:settings:language";
+  function readLanguage() {
+    try {
+      const value = globalThis.localStorage?.getItem(languageKey);
+      if (Object.hasOwn(languageNames, value)) return value;
+    } catch {}
+    return "auto";
+  }
+
+  function resolveLanguage(preference) {
+    if (preference !== "auto") return preference;
+    const lang = document.documentElement.lang || globalThis.navigator?.language || "en";
+    const code = lang.toLowerCase().split(/[-_]/)[0];
+    return Object.hasOwn(languageNames, code) ? code : "en";
+  }
+
+  let preference = readLanguage();
+  let locale = resolveLanguage(preference);
+  let languageObserver;
+  const languageListeners = new Set();
+  function notifyLanguage(entry) {
+    try { entry.onLanguageChange?.(locale); }
+    catch (error) { console.warn("[codex-script-loader/settings] language callback failed", error); }
+  }
+  function applyLanguage(next) {
+    if (stopped) return;
+    const resolved = resolveLanguage(next);
+    if (next === preference && resolved === locale) return;
+    const changed = resolved !== locale;
+    preference = next;
+    locale = resolved;
+    if (changed) {
+      for (const entry of [...pages.values(), ...sections.values()]) notifyLanguage(entry);
+      for (const listener of languageListeners) listener();
+    }
+    const currentPage = activeId;
+    const scrollTop = panelSurface?.scrollTop;
+    sync();
+    if (currentPage && activeId === currentPage && (changed || currentPage === loaderEntry.id)) {
+      activate(currentPage, { languageChange: true });
+      if (panelSurface && scrollTop != null) panelSurface.scrollTop = scrollTop;
+    }
+  }
+  function onLanguageStored(event) {
+    if (event.key === languageKey || event.key === null) applyLanguage(readLanguage());
+  }
+
+  function localizedEntry(entry) {
+    const title = entry.titles?.[locale] || entry.titles?.en || entry.title;
+    const description = entry.descriptions?.[locale] ?? entry.descriptions?.en ?? entry.description;
+    return { ...entry, title, description };
+  }
+
+  function languagePicker(labels) {
+    const card = settingsCard();
+    const field = valueRow(labels.language, labels.languageHint);
+    field.value.textContent = "";
+    const select = document.createElement("select");
+    select.dataset.codexLoaderSettings = "language";
+    select.setAttribute("aria-label", labels.language);
+    select.style.cssText = "max-width:100%;padding:6px 10px;font:inherit;color:inherit;background:var(--color-background-primary,Canvas);border:1px solid var(--color-border-default,color-mix(in srgb,currentColor 18%,transparent));border-radius:8px;cursor:pointer";
+    for (const [value, name] of Object.entries({ auto: labels.follow, ...languageNames })) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = name;
+      if (value !== "auto") option.lang = value;
+      select.appendChild(option);
+    }
+    select.value = preference;
+    select.addEventListener("change", () => {
+      const next = select.value;
+      if (next !== "auto" && !Object.hasOwn(languageNames, next)) return;
+      try {
+        if (next === "auto") globalThis.localStorage.removeItem(languageKey);
+        else globalThis.localStorage.setItem(languageKey, next);
+        if (readLanguage() !== next) throw new Error("Language preference was not saved");
+      } catch {
+        select.value = preference;
+        select.setCustomValidity(labels.saveError);
+        select.reportValidity();
+        select.setCustomValidity("");
+        return;
+      }
+      applyLanguage(next);
+      panelHost?.querySelector('[data-codex-loader-settings="language"]')?.focus({ preventScroll: true });
+    });
+    field.value.appendChild(select);
+    card.appendChild(field.row);
+    return card;
+  }
 
   const compact = (value) => String(value || "").replace(/\s+/g, " ").trim();
 
@@ -154,12 +246,12 @@ function installSettingsHost(version) {
 
   function pluginEntries() {
     const enabledOwners = new Set(managedPlugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id));
-    const entries = [...pages.values()].filter((entry) => enabledOwners.has(entry.ownerId));
+    const entries = [...pages.values()].filter((entry) => enabledOwners.has(entry.ownerId)).map(localizedEntry);
     const byOwner = new Map();
     for (const entry of sections.values()) {
       if (!enabledOwners.has(entry.ownerId)) continue;
       const list = byOwner.get(entry.ownerId) || [];
-      list.push(entry);
+      list.push(localizedEntry(entry));
       byOwner.set(entry.ownerId, list);
     }
     for (const [ownerId, list] of byOwner) {
@@ -170,25 +262,25 @@ function installSettingsHost(version) {
         title: manifest.name || ownerId,
         description: manifest.description || "",
         iconSvg: null,
-          render(root) {
-            const cleanups = [];
-            root.className = "flex flex-col gap-10";
-            for (const section of list) {
-              const block = settingsSection(section.title);
-              const titleStack = block.querySelector('[data-codex-loader-settings="section-title-stack"]');
-              if (section.description) {
-                const description = document.createElement("div");
-                description.className = "text-sm text-secondary";
-                description.textContent = section.description;
-                titleStack?.appendChild(description);
-              }
-              const body = document.createElement("div");
+        render(root) {
+          const cleanups = [];
+          root.className = "flex flex-col gap-10";
+          for (const section of list) {
+            const block = settingsSection(section.title);
+            const titleStack = block.querySelector('[data-codex-loader-settings="section-title-stack"]');
+            if (section.description) {
+              const description = document.createElement("div");
+              description.className = "text-sm text-secondary";
+              description.textContent = section.description;
+              titleStack?.appendChild(description);
+            }
+            const body = document.createElement("div");
             block.appendChild(body);
             root.appendChild(block);
-            const cleanup = section.render(body);
+            const cleanup = section.render(body, { locale });
             if (typeof cleanup === "function") cleanups.push(cleanup);
           }
-          return () => cleanups.reverse().forEach((cleanup) => { try { cleanup(); } catch {} });
+          return (...args) => cleanups.reverse().forEach((cleanup) => { try { cleanup(...args); } catch {} });
         },
       });
     }
@@ -260,9 +352,17 @@ function installSettingsHost(version) {
   }
 
   function loaderLabels() {
-    const locale = String(document.documentElement.lang || globalThis.navigator?.language || "").toLowerCase();
-    if (locale.startsWith("zh")) {
+    if (cachedLabels?.locale !== locale) cachedLabels = { locale, ...labelsFor(locale) };
+    return cachedLabels;
+  }
+
+  let cachedLabels;
+  function labelsFor(locale) {
+    if (locale === "zh") {
       return {
+        language: "语言", follow: "跟随 Codex", languageHint: "应用于 Loader 和支持语言切换的插件。",
+        saveError: "无法保存语言设置。", autoUpdateDetail: "兼容更新可在后台完成，需要退出安装时会等待你的确认。",
+        showMore: "显示更多", showLess: "收起", savedInstructions: "插件说明（已有草稿）",
         runtime: "概览",
         diagnostics: "诊断",
         loaderGroup: "Script-Loader",
@@ -449,7 +549,11 @@ function installSettingsHost(version) {
         },
       };
     }
+    if (locale !== "en") return translatedLabels(locale);
     return {
+      language: "Language", follow: "Follow Codex", languageHint: "Applies to Loader and plugins that support language switching.",
+      saveError: "Could not save the language preference.", autoUpdateDetail: "Compatible updates run in the background. Installer updates wait for your confirmation.",
+      showMore: "Show more", showLess: "Show less", savedInstructions: "Saved plugin instructions",
       runtime: "Overview",
       diagnostics: "Diagnostics",
       loaderGroup: "Script-Loader",
@@ -637,10 +741,185 @@ function installSettingsHost(version) {
     };
   }
 
+  function translatedLabels(locale) {
+    // Kept inside the renderer entry so both hosts can inject one self-contained module.
+    const column = ["ja", "ko", "es", "fr", "de", "pt"].indexOf(locale);
+    const translations = {
+      language: ["言語", "언어", "Idioma", "Langue", "Sprache", "Idioma"],
+      follow: ["Codex に合わせる", "Codex 설정 따르기", "Seguir a Codex", "Utiliser la langue de Codex", "Wie in Codex", "Usar idioma do Codex"],
+      languageHint: ["Loader と対応プラグインの表示言語です。", "Loader와 지원하는 플러그인에 적용됩니다.", "Se aplica a Loader y a los complementos compatibles.", "Pour Loader et les extensions compatibles.", "Gilt für Loader und unterstützte Plugins.", "Aplica-se ao Loader e aos plugins compatíveis."],
+      saveError: ["言語を保存できませんでした。", "언어 설정을 저장할 수 없습니다.", "No se pudo guardar el idioma.", "Impossible d’enregistrer la langue.", "Sprache konnte nicht gespeichert werden.", "Não foi possível salvar o idioma."],
+      settings: ["設定", "설정", "Ajustes", "Paramètres", "Einstellungen", "Configurações"],
+      runtime: ["概要", "개요", "Resumen", "Vue d’ensemble", "Übersicht", "Visão geral"],
+      diagnostics: ["診断", "진단", "Diagnóstico", "Diagnostic", "Diagnose", "Diagnóstico"],
+      loader: ["状態", "상태", "Estado", "État", "Status", "Status"],
+      targets: ["Codex のページ", "Codex 페이지", "Páginas de Codex", "Pages Codex", "Codex-Seiten", "Páginas do Codex"],
+      enabledScripts: ["読み込み済みスクリプト", "로드한 스크립트", "Scripts cargados", "Scripts chargés", "Geladene Skripte", "Scripts carregados"],
+      lastReload: ["前回の再読み込み", "마지막 새로고침", "Última recarga", "Dernier rechargement", "Zuletzt neu geladen", "Última recarga"],
+      safeMode: ["セーフモード", "안전 모드", "Modo seguro", "Mode sans échec", "Abgesicherter Modus", "Modo de segurança"],
+      recentError: ["直近のエラー", "최근 오류", "Último error", "Dernière erreur", "Letzter Fehler", "Último erro"],
+      updates: ["アップデート", "업데이트", "Actualizaciones", "Mises à jour", "Updates", "Atualizações"],
+      currentVersion: ["現在のバージョン", "현재 버전", "Versión actual", "Version actuelle", "Aktuelle Version", "Versão atual"],
+      channel: ["更新チャネル", "업데이트 채널", "Canal", "Canal", "Kanal", "Canal"],
+      stable: ["安定版", "안정 버전", "Estable", "Stable", "Stabil", "Estável"],
+      lastChecked: ["前回の確認", "마지막 확인", "Última comprobación", "Dernière vérification", "Zuletzt geprüft", "Última verificação"],
+      availableVersion: ["利用可能なバージョン", "사용 가능한 버전", "Versión disponible", "Version disponible", "Verfügbare Version", "Versão disponível"],
+      updateState: ["更新状況", "업데이트 상태", "Estado de la actualización", "État de la mise à jour", "Update-Status", "Status da atualização"],
+      autoUpdate: ["自動更新", "자동 업데이트", "Actualizaciones automáticas", "Mises à jour automatiques", "Automatische Updates", "Atualizações automáticas"],
+      autoUpdateDetail: ["通常はバックグラウンドで更新します。終了が必要な場合は確認を求めます。", "백그라운드에서 업데이트하며 종료가 필요하면 먼저 확인합니다.", "Las actualizaciones se ejecutan en segundo plano. Si es necesario salir, se pedirá confirmación.", "Les mises à jour se font en arrière-plan. Une confirmation est demandée avant de quitter.", "Updates laufen im Hintergrund. Vor dem Beenden wird um Bestätigung gebeten.", "As atualizações são feitas em segundo plano. Se for preciso sair, pediremos confirmação."],
+      checkUpdate: ["更新を確認", "업데이트 확인", "Buscar actualizaciones", "Rechercher des mises à jour", "Nach Updates suchen", "Verificar atualizações"],
+      installUpdate: ["今すぐ更新", "지금 업데이트", "Actualizar ahora", "Mettre à jour", "Jetzt aktualisieren", "Atualizar agora"],
+      cancelUpdate: ["ダウンロードを中止", "다운로드 취소", "Cancelar descarga", "Annuler le téléchargement", "Download abbrechen", "Cancelar download"],
+      installerRequired: ["インストーラーが必要です", "설치 프로그램 필요", "Se necesita el instalador", "Programme d’installation requis", "Installationsprogramm erforderlich", "Instalador necessário"],
+      installerDownload: ["インストーラーをダウンロード", "설치 프로그램 다운로드", "Descargar instalador", "Télécharger le programme d’installation", "Installer herunterladen", "Baixar instalador"],
+      installerInstall: ["終了してインストール", "종료 후 설치", "Salir e instalar", "Quitter et installer", "Beenden und installieren", "Sair e instalar"],
+      installerReady: ["検証済み・インストール可能", "검증 완료, 설치 가능", "Instalador verificado y listo", "Programme vérifié et prêt", "Installer geprüft und bereit", "Instalador verificado e pronto"],
+      installerHint: ["Codex と Loader の終了が必要です。ダウンロード後に終了を確認します。", "Codex와 Loader를 종료해야 합니다. 다운로드 후 종료 여부를 확인합니다.", "Hay que cerrar Codex y Loader. Descarga el instalador y confirma cuando estés listo.", "Codex et Loader doivent fermer. Téléchargez le programme puis confirmez pour quitter.", "Codex und Loader müssen beendet werden. Nach dem Download bitte bestätigen.", "É preciso fechar o Codex e o Loader. Baixe o instalador e confirme quando quiser sair."],
+      installerLegacyHint: ["リリースページからダウンロードし、Codex と Loader を終了してインストールしてください。", "릴리스 페이지에서 다운로드한 후 Codex와 Loader를 종료하고 설치하세요.", "Descarga el instalador desde la página de versiones. Cierra Codex y Loader antes de instalar.", "Téléchargez le programme depuis la page des versions. Fermez Codex et Loader avant l’installation.", "Installer auf der Release-Seite herunterladen. Vor der Installation Codex und Loader beenden.", "Baixe o instalador na página de versões. Feche o Codex e o Loader antes de instalar."],
+      confirmExit: ["作業を保存してください。実行中のタスクを中断し、Codex と Loader を終了して {0} をインストールします。", "작업을 저장하세요. 실행 중인 작업을 중단하고 Codex와 Loader를 종료한 후 {0} 설치를 시작합니다.", "Guarda tu trabajo. Se interrumpirán las tareas y se cerrarán Codex y Loader para instalar {0}.", "Enregistrez votre travail. Les tâches seront interrompues et Codex et Loader fermeront pour installer {0}.", "Bitte Arbeit speichern. Laufende Aufgaben werden unterbrochen und Codex und Loader zur Installation von {0} beendet.", "Salve seu trabalho. As tarefas serão interrompidas e o Codex e o Loader serão fechados para instalar {0}."],
+      installerStarting: ["終了してインストーラーを起動中…", "종료 후 설치 프로그램 여는 중…", "Abriendo el instalador…", "Ouverture du programme d’installation…", "Installer wird gestartet…", "Abrindo o instalador…"],
+      notChecked: ["未確認", "확인 전", "Sin comprobar", "Pas encore vérifié", "Noch nicht geprüft", "Ainda não verificado"],
+      upToDate: ["最新です", "최신 버전", "Al día", "À jour", "Aktuell", "Atualizado"],
+      updateVersion: ["{0} に更新", "{0}(으)로 업데이트", "Actualizar a {0}", "Passer à {0}", "Auf {0} aktualisieren", "Atualizar para {0}"],
+      releaseNotes: ["リリースノート", "릴리스 노트", "Notas de la versión", "Notes de version", "Versionshinweise", "Notas da versão"],
+      manualDownload: ["リリースと手動ダウンロード", "릴리스 및 직접 다운로드", "Versiones y descarga manual", "Versions et téléchargement manuel", "Releases und manueller Download", "Versões e download manual"],
+      plugins: ["プラグイン", "플러그인", "Complementos", "Extensions", "Plugins", "Plugins"],
+      addArchive: ["ZIP からインストール", "ZIP에서 설치", "Instalar ZIP", "Installer un ZIP", "ZIP installieren", "Instalar ZIP"],
+      addGitHub: ["GitHub からインストール", "GitHub에서 설치", "Instalar desde GitHub", "Installer depuis GitHub", "Von GitHub installieren", "Instalar do GitHub"],
+      githubUrl: ["GitHub リポジトリまたはリリースのリンク", "GitHub 저장소 또는 릴리스 링크", "Enlace al repositorio o versión de GitHub", "Lien du dépôt ou de la version GitHub", "GitHub-Repository oder Release-Link", "Link do repositório ou da versão no GitHub"],
+      githubHelp: ["公開リポジトリ、リリース、または ZIP のリンクを貼り付けてください。ZIP と SHA-256 を検証後に権限を確認します。信頼できる提供元からのみインストールしてください。", "공개 저장소, 릴리스 또는 ZIP 링크를 붙여 넣으세요. ZIP과 SHA-256을 검증한 후 권한을 확인합니다. 신뢰하는 게시자의 플러그인만 설치하세요.", "Pega el enlace a un repositorio público, una versión o su ZIP. Se verificarán el ZIP y su SHA-256 antes de confirmar los permisos. Instala solo complementos de confianza.", "Collez le lien d’un dépôt public, d’une version ou de son ZIP. Le ZIP et son SHA-256 seront vérifiés avant confirmation des autorisations. Choisissez des éditeurs de confiance.", "Link zu einem öffentlichen Repository, Release oder ZIP einfügen. Nach Prüfung von ZIP und SHA-256 die Berechtigungen bestätigen. Nur vertrauenswürdige Plugins installieren.", "Cole o link de um repositório público, versão ou ZIP. O Loader verifica o ZIP e o SHA-256 antes de pedir confirmação das permissões. Instale apenas plugins de fontes confiáveis."],
+      githubContinue: ["パッケージを取得", "패키지 가져오기", "Obtener paquete", "Récupérer le paquet", "Paket abrufen", "Obter pacote"],
+      githubAsset: ["プラグイン ZIP を選択", "플러그인 ZIP 선택", "Elegir ZIP", "Choisir le ZIP", "Plugin-ZIP wählen", "Escolher ZIP"],
+      githubAssetHelp: ["複数のパッケージがあります。インストールするものを選んでください。", "패키지가 여러 개입니다. 설치할 플러그인을 선택하세요.", "Hay varios paquetes. Elige el que quieras instalar.", "Plusieurs paquets sont disponibles. Choisissez celui à installer.", "Mehrere Pakete verfügbar. Bitte das gewünschte auswählen.", "Há vários pacotes. Escolha qual instalar."],
+      githubSource: ["リリース元", "릴리스 출처", "Origen de la versión", "Source de la version", "Release-Quelle", "Origem da versão"],
+      reloadAll: ["プラグインを再読み込み", "플러그인 새로고침", "Recargar complementos", "Recharger les extensions", "Plugins neu laden", "Recarregar plugins"],
+      checkPluginUpdates: ["プラグインの更新を確認", "플러그인 업데이트 확인", "Buscar actualizaciones", "Vérifier les mises à jour", "Plugin-Updates suchen", "Verificar atualizações"],
+      pluginCheckingUpdate: ["確認中…", "확인 중…", "Comprobando…", "Vérification…", "Prüfung läuft…", "Verificando…"],
+      pluginUpdating: ["更新中…", "업데이트 중…", "Actualizando…", "Mise à jour…", "Aktualisierung…", "Atualizando…"],
+      pluginChecked: ["確認済み", "확인 완료", "Comprobado", "Vérifié", "Geprüft", "Verificado"],
+      pluginCheckFailed: ["確認できませんでした", "확인 실패", "Error al comprobar", "Échec de la vérification", "Prüfung fehlgeschlagen", "Falha na verificação"],
+      pluginUpdateDetails: ["更新の詳細", "업데이트 세부 정보", "Detalles de actualización", "Détails de la mise à jour", "Update-Details", "Detalhes da atualização"],
+      pluginReleaseNotesUnavailable: ["GitHub の更新元がありません", "GitHub 업데이트 출처 없음", "Sin origen de actualización en GitHub", "Aucune source de mise à jour GitHub", "Keine GitHub-Updatequelle", "Sem fonte de atualização no GitHub"],
+      close: ["閉じる", "닫기", "Cerrar", "Fermer", "Schließen", "Fechar"],
+      pluginBundledUpdate: ["Loader と一緒に更新", "Loader와 함께 업데이트", "Se actualiza con Loader", "Mis à jour avec Loader", "Update mit Loader", "Atualizado com o Loader"],
+      pluginUnsupportedUpdate: ["更新元なし", "업데이트 출처 없음", "Sin origen de actualización", "Aucune source de mise à jour", "Keine Updatequelle", "Sem fonte de atualização"],
+      moreActions: ["その他の操作", "추가 작업", "Más acciones", "Plus d’actions", "Weitere Aktionen", "Mais ações"],
+      pluginAutoUpdateEnabled: ["オン", "켜짐", "Sí", "Oui", "Ein", "Ativado"],
+      off: ["オフ", "꺼짐", "No", "Non", "Aus", "Desativado"],
+      enablePluginAutoUpdate: ["自動更新を有効にする", "자동 업데이트 켜기", "Activar actualizaciones automáticas", "Activer les mises à jour automatiques", "Automatische Updates aktivieren", "Ativar atualizações automáticas"],
+      disablePluginAutoUpdate: ["自動更新を無効にする", "자동 업데이트 끄기", "Desactivar actualizaciones automáticas", "Désactiver les mises à jour automatiques", "Automatische Updates deaktivieren", "Desativar atualizações automáticas"],
+      pluginUpdateNow: ["更新", "업데이트", "Actualizar", "Mettre à jour", "Aktualisieren", "Atualizar"],
+      pluginUpdateConfirmTitle: ["プラグインの更新を確認", "플러그인 업데이트 확인", "Confirmar actualización del complemento", "Confirmer la mise à jour de l’extension", "Plugin-Update bestätigen", "Confirmar atualização do plugin"],
+      pluginUpdateConfirm: ["更新を確定", "업데이트 확인", "Confirmar actualización", "Confirmer la mise à jour", "Update bestätigen", "Confirmar atualização"],
+      newPermissions: ["新しい権限", "새 권한", "Nuevos permisos", "Nouvelles autorisations", "Neue Berechtigungen", "Novas permissões"],
+      pluginLocalChanges: ["ローカルの変更が上書きされます。", "계속하면 로컬 변경 사항을 덮어씁니다.", "Se sobrescribirán los cambios locales.", "Les modifications locales seront écrasées.", "Lokale Änderungen werden überschrieben.", "As alterações locais serão substituídas."],
+      pluginEnableFirst: ["更新を検証するには、先にプラグインを有効にしてください。", "업데이트를 검증하려면 먼저 플러그인을 켜세요.", "Activa el complemento para verificar la actualización.", "Activez l’extension pour vérifier sa mise à jour.", "Plugin zur Überprüfung des Updates zuerst aktivieren.", "Ative o plugin para verificar a atualização."],
+      noPlugins: ["プラグインは未インストールです。", "설치된 플러그인이 없습니다.", "No hay complementos instalados.", "Aucune extension installée.", "Keine Plugins installiert.", "Nenhum plugin instalado."],
+      builtIn: ["組み込み", "기본 제공", "Integrado", "Intégré", "Integriert", "Integrado"],
+      legacy: ["旧形式", "이전 형식", "Formato anterior", "Ancien format", "Altes Format", "Formato anterior"],
+      version: ["バージョン", "버전", "Versión", "Version", "Version", "Versão"],
+      reloadOne: ["再読み込み", "새로고침", "Recargar", "Recharger", "Neu laden", "Recarregar"],
+      documentation: ["説明書", "문서", "Documentación", "Documentation", "Dokumentation", "Documentação"],
+      remove: ["削除", "제거", "Eliminar", "Supprimer", "Entfernen", "Remover"],
+      installTitle: ["プラグインのインストール", "플러그인 설치", "Instalar complemento", "Installer une extension", "Plugin installieren", "Instalar plugin"],
+      installEnabled: ["インストールして有効化", "설치 후 활성화", "Instalar y activar", "Installer et activer", "Installieren und aktivieren", "Instalar e ativar"],
+      installDisabled: ["インストールのみ", "설치만 하기", "Solo instalar", "Installer uniquement", "Nur installieren", "Apenas instalar"],
+      replacePackage: ["置き換えて更新（有効状態を維持）", "교체 및 업데이트(활성화 상태 유지)", "Reemplazar y conservar el estado", "Remplacer et conserver l’état d’activation", "Ersetzen und Aktivierung beibehalten", "Substituir e manter a ativação"],
+      replaceHint: ["バージョン {0} とローカルの変更を置き換えます。失敗時は元に戻します。", "버전 {0}과 로컬 변경 사항을 덮어씁니다. 실패하면 복원합니다.", "Se reemplazará la versión {0} y los cambios locales. Si falla, se restaurará.", "La version {0} et les modifications locales seront remplacées et restaurées en cas d’échec.", "Version {0} und lokale Änderungen werden ersetzt und bei Fehlern wiederhergestellt.", "A versão {0} e as alterações locais serão substituídas e restauradas em caso de falha."],
+      skill: ["付属のスキル", "포함된 스킬", "Habilidad incluida", "Compétence incluse", "Enthaltener Skill", "Habilidade incluída"],
+      cancel: ["キャンセル", "취소", "Cancelar", "Annuler", "Abbrechen", "Cancelar"],
+      permissions: ["権限", "권한", "Permisos", "Autorisations", "Berechtigungen", "Permissões"],
+      settingsPage: ["設定ページあり", "설정 페이지 있음", "Con página de ajustes", "Page de paramètres disponible", "Einstellungsseite vorhanden", "Com página de configurações"],
+      settingsNone: ["設定ページなし", "설정 페이지 없음", "Sin página de ajustes", "Aucune page de paramètres", "Keine Einstellungsseite", "Sem página de configurações"],
+      settingsLegacy: ["未指定", "명시되지 않음", "Sin especificar", "Non précisé", "Nicht angegeben", "Não informado"],
+      removeTitle: ["プラグインを削除しますか？", "플러그인을 제거할까요?", "¿Eliminar el complemento?", "Supprimer l’extension ?", "Plugin entfernen?", "Remover o plugin?"],
+      removeDescription: ["プラグインを停止してインストール済み一覧から削除します。", "플러그인을 중지하고 설치 목록에서 제거합니다.", "Se detendrá el complemento y se eliminará de la lista.", "L’extension sera arrêtée et retirée de la liste.", "Das Plugin wird gestoppt und aus der Liste entfernt.", "O plugin será interrompido e removido da lista."],
+      restartTitle: ["Codex を再起動", "Codex 다시 시작", "Reiniciar Codex", "Redémarrer Codex", "Codex neu starten", "Reiniciar o Codex"],
+      restartDescription: ["Codex を開き直し、有効なプラグインを再読み込みします。未送信の入力は失われる場合があります。", "Codex를 다시 열고 활성화된 플러그인을 불러옵니다. 보내지 않은 입력이 사라질 수 있습니다.", "Se volverá a abrir Codex y se recargarán los complementos activos. Podrías perder los borradores.", "Codex sera rouvert et les extensions actives rechargées. Les brouillons risquent d’être perdus.", "Codex wird neu geöffnet und aktive Plugins werden neu geladen. Entwürfe können verloren gehen.", "O Codex será reaberto e os plugins ativos serão recarregados. Rascunhos podem ser perdidos."],
+      restart: ["再起動", "다시 시작", "Reiniciar", "Redémarrer", "Neu starten", "Reiniciar"],
+      restartDialogTitle: ["今すぐ Codex を再起動しますか？", "지금 Codex를 다시 시작할까요?", "¿Reiniciar Codex ahora?", "Redémarrer Codex maintenant ?", "Codex jetzt neu starten?", "Reiniciar o Codex agora?"],
+      restarting: ["Codex を再起動中…", "Codex 다시 시작 중…", "Reiniciando Codex…", "Redémarrage de Codex…", "Codex wird neu gestartet…", "Reiniciando o Codex…"],
+      checking: ["接続を確認中…", "연결 확인 중…", "Comprobando conexión…", "Vérification de la connexion…", "Verbindung wird geprüft…", "Verificando conexão…"],
+      connected: ["接続済み", "연결됨", "Conectado", "Connecté", "Verbunden", "Conectado"],
+      disconnected: ["未接続", "연결 끊김", "Desconectado", "Déconnecté", "Getrennt", "Desconectado"],
+      unavailable: ["利用不可", "사용 불가", "No disponible", "Indisponible", "Nicht verfügbar", "Indisponível"],
+      unknown: ["不明", "알 수 없음", "Desconocido", "Inconnu", "Unbekannt", "Desconhecido"],
+      active: ["有効", "활성", "Activo", "Actif", "Aktiv", "Ativo"],
+      none: ["なし", "없음", "Ninguno", "Aucun", "Keine", "Nenhum"],
+      never: ["未実行", "기록 없음", "Nunca", "Jamais", "Nie", "Nunca"],
+      noTarget: ["利用可能な Codex ページがありません。", "사용 가능한 Codex 페이지가 없습니다.", "No hay páginas de Codex disponibles.", "Aucune page Codex disponible.", "Keine Codex-Seite verfügbar.", "Nenhuma página do Codex disponível."],
+      sidecarUnavailable: ["Loader に接続できません。", "Loader에 연결할 수 없습니다.", "No se puede conectar a Loader.", "Connexion à Loader impossible.", "Keine Verbindung zu Loader.", "Não foi possível conectar ao Loader."],
+      reloadingStatus: ["プラグインを再読み込み中…", "플러그인 새로고침 중…", "Recargando complementos…", "Rechargement des extensions…", "Plugins werden neu geladen…", "Recarregando plugins…"],
+      reloadFailed: ["再読み込みに失敗しました", "새로고침 실패", "Error al recargar", "Échec du rechargement", "Neuladen fehlgeschlagen", "Falha ao recarregar"],
+      enable: ["プラグインを有効化", "플러그인 활성화", "Activar complemento", "Activer l’extension", "Plugin aktivieren", "Ativar plugin"],
+      pluginUnavailableTitle: ["プラグイン設定を利用できません", "플러그인 설정을 사용할 수 없음", "Ajustes no disponibles", "Paramètres indisponibles", "Einstellungen nicht verfügbar", "Configurações indisponíveis"],
+      pluginUnavailableDescription: ["プラグインを有効にするか再読み込みしてください。", "플러그인을 활성화하거나 다시 로드하세요.", "Activa o recarga el complemento.", "Activez ou rechargez l’extension.", "Plugin aktivieren oder neu laden.", "Ative ou recarregue o plugin."],
+      checkingState: ["確認中", "확인 중", "Comprobando", "Vérification", "Prüfung läuft", "Verificando"],
+      available: ["更新あり", "업데이트 가능", "Actualización disponible", "Mise à jour disponible", "Update verfügbar", "Atualização disponível"],
+      downloading: ["ダウンロード中", "다운로드 중", "Descargando", "Téléchargement", "Download läuft", "Baixando"],
+      verifying: ["検証中", "검증 중", "Verificando", "Validation", "Wird verifiziert", "Validando"],
+      staging: ["準備中", "준비 중", "Preparando", "Préparation", "Vorbereitung", "Preparando"],
+      switching: ["ホスト切替中", "호스트 전환 중", "Cambiando de host", "Changement d’hôte", "Hostwechsel", "Trocando de host"],
+      succeeded: ["更新済み", "업데이트 완료", "Actualizado", "Mis à jour", "Aktualisiert", "Atualizado"],
+      failed: ["失敗", "실패", "Error", "Échec", "Fehlgeschlagen", "Falha"],
+      rolledBack: ["復元済み", "복원됨", "Restaurado", "Version restaurée", "Zurückgesetzt", "Restaurado"],
+      unsupported: ["非対応", "지원 안 됨", "No compatible", "Non pris en charge", "Nicht unterstützt", "Sem suporte"],
+      awaitingConfirmation: ["確認待ち", "확인 대기 중", "Pendiente de confirmación", "Confirmation requise", "Bestätigung erforderlich", "Aguardando confirmação"],
+      waitingForEnable: ["有効化待ち", "활성화 대기 중", "Esperando activación", "En attente d’activation", "Wartet auf Aktivierung", "Aguardando ativação"],
+      waitingForRenderer: ["Codex の準備待ち", "Codex 대기 중", "Esperando a Codex", "En attente de Codex", "Wartet auf Codex", "Aguardando o Codex"],
+      installing: ["インストール中", "설치 중", "Instalando", "Installation", "Installation läuft", "Instalando"],
+      running: ["実行中", "실행 중", "En ejecución", "En cours", "Aktiv", "Em execução"],
+      disabled: ["無効", "비활성화됨", "Desactivado", "Désactivé", "Deaktiviert", "Desativado"],
+      ready: ["待機中", "대기 중", "En espera", "En attente", "Wartet", "Aguardando"],
+      invalid: ["無効なパッケージ", "잘못된 패키지", "Paquete no válido", "Paquet invalide", "Ungültiges Paket", "Pacote inválido"],
+      windowsTlsCredentials: ["Windows の安全な接続を確立できません。暗号化通信のスキャン設定を確認してください。", "Windows 보안 연결 실패. 암호화 연결 검사 설정을 확인하세요.", "Error de conexión segura de Windows. Revisa el análisis de conexiones cifradas.", "Connexion sécurisée Windows indisponible. Vérifiez l’analyse des connexions chiffrées.", "Keine sichere Windows-Verbindung. Prüfung verschlüsselter Verbindungen kontrollieren.", "Falha na conexão segura do Windows. Verifique a inspeção de conexões criptografadas."],
+      timeout: ["GitHub 接続がタイムアウトしました。", "GitHub 연결 시간 초과", "Tiempo de espera agotado al conectar con GitHub.", "Délai de connexion à GitHub dépassé.", "Zeitüberschreitung bei GitHub.", "Tempo de conexão com o GitHub esgotado."],
+      networkOrPackage: ["更新を確認または検証できません。Loader ログを確認してください。", "업데이트 확인 또는 검증 실패. Loader 로그를 확인하세요.", "Error al comprobar o verificar la actualización. Consulta el registro de Loader.", "Échec de la vérification de la mise à jour. Consultez le journal de Loader.", "Update konnte nicht geprüft werden. Loader-Protokoll prüfen.", "Falha ao verificar a atualização. Consulte o log do Loader."],
+      handoffRolledBack: ["切り替えに失敗し、現在のバージョンに戻しました。", "전환에 실패해 기존 버전으로 복원했습니다.", "Error al cambiar de versión. Se restauró la actual.", "Échec du changement. Version actuelle restaurée.", "Wechsel fehlgeschlagen. Aktuelle Version wiederhergestellt.", "Falha na troca. Versão atual restaurada."],
+      aboutLoader: ["Codex で使うプラグインをインストール、更新、管理できます。", "Codex 플러그인을 설치하고 업데이트하고 관리하세요.", "Instala, actualiza y gestiona tus complementos de Codex.", "Installez, mettez à jour et gérez vos extensions Codex.", "Plugins für Codex installieren, aktualisieren und verwalten.", "Instale, atualize e gerencie plugins do Codex."],
+      aboutAuthor: ["開発者 JHees · MIT ライセンス", "JHees 제작 · MIT 라이선스", "Por JHees · Licencia MIT", "Par JHees · Licence MIT", "Von JHees · MIT-Lizenz", "Por JHees · Licença MIT"],
+      aboutPlugins: ["Codex をもっと便利に", "Codex 활용하기", "Más opciones para Codex", "Aller plus loin avec Codex", "Mehr aus Codex herausholen", "Mais opções para o Codex"],
+      aboutBetterUi: ["プロジェクトの色分け、使用量の表示、Markdown の数式プレビュー。", "프로젝트 색상, 사용량 표시, Markdown 수식 미리 보기.", "Colores para proyectos, consumo y fórmulas en Markdown.", "Couleurs de projet, suivi des quotas et formules Markdown.", "Projektfarben, Nutzungsanzeige und Formeln in Markdown.", "Cores de projetos, uso e fórmulas em Markdown."],
+      aboutBridge: ["Chat で相談しながら、Codex で実装と検証を進めます。", "Chat과 논의하면서 Codex로 구현하고 검증하세요.", "Comenta tus ideas con Chat mientras Codex implementa y verifica los cambios.", "Échangez avec Chat pendant que Codex réalise et vérifie les changements.", "Ideen mit Chat besprechen und von Codex umsetzen und prüfen lassen.", "Discuta ideias com o Chat enquanto o Codex implementa e verifica as mudanças."],
+      aboutSupport: ["役に立ったら GitHub で Star をお願いします。ご意見もお待ちしています。", "도움이 되었다면 GitHub에서 Star를 남겨 주세요. 의견도 환영합니다.", "Si te resulta útil, deja una estrella en GitHub o comparte tus sugerencias.", "Si ces outils vous plaisent, laissez une étoile sur GitHub ou envoyez vos suggestions.", "Wir freuen uns über Feedback und Sterne auf GitHub.", "Se gostou, deixe uma estrela no GitHub ou envie sugestões."],
+      aboutSource: ["ソースとドキュメント", "소스 및 문서", "Código y documentación", "Code et documentation", "Quellcode und Doku", "Código e documentação"],
+      aboutFeedback: ["問題を報告", "문제 신고", "Informar de un problema", "Signaler un problème", "Problem melden", "Relatar problema"],
+      viewRepository: ["プラグインを見る ↗", "플러그인 보기 ↗", "Ver complemento ↗", "Voir l’extension ↗", "Plugin ansehen ↗", "Ver plugin ↗"],
+      showMore: ["もっと見る", "더 보기", "Ver más", "Voir plus", "Mehr anzeigen", "Ver mais"],
+      showLess: ["折りたたむ", "접기", "Ver menos", "Voir moins", "Weniger anzeigen", "Ver menos"],
+      savedInstructions: ["保存済みのプラグイン指示", "저장된 플러그인 지침", "Instrucciones guardadas", "Instructions enregistrées", "Gespeicherte Plugin-Anweisungen", "Instruções salvas"],
+    };
+    const t = Object.fromEntries(Object.entries(translations).map(([key, values]) => [key, values[column]]));
+    const state = key => Object.hasOwn(t, key) ? t[key] : t.unknown;
+    const field = (label, value) => `${label}: ${value}`;
+    return {
+      ...t, loaderGroup: "Script-Loader", restartSection: "Codex", restartConfirm: t.restart,
+      pluginUpdateCancel: t.cancelUpdate, pluginCheckUpdate: t.checkUpdate, pluginRetryUpdate: t.checkUpdate,
+      pluginAutoUpdateDisabled: t.off, pluginReleaseNotes: t.releaseNotes, settingsSupport: t.settings,
+      reload: t.reloadOne, bridgeUnavailable: t.sidecarUnavailable,
+      installerConfirm: version => t.confirmExit.replace("{0}", version),
+      updateTo: version => t.updateVersion.replace("{0}", version),
+      replaceNotice: version => t.replaceHint.replace("{0}", version),
+      updateError: (code, fallback) => Object.hasOwn(t, code) ? t[code] : fallback || t.failed,
+      updateStatus: code => state(code === "idle" ? "upToDate" : code === "checking" ? "checkingState" : code),
+      statusLabel: state,
+      pluginUpdateState: code => state(({ idle: "notChecked", checking: "checkingState", reloading: "reloadingStatus" })[code] || code),
+      pluginAutoUpdateInline: value => field(t.autoUpdate, value),
+      pluginLastChecked: value => field(t.lastChecked, value),
+      pluginPermissionIncrease: values => field(t.newPermissions, values.join(", ")),
+      bundledSkill: name => field(t.skill, name),
+      skillState: (name, status) => field(t.skill, name) + " · " + (t[status] || status),
+      pluginUpdateSummary: (checked, available, failed) => checked
+        ? [field(t.pluginChecked, checked), field(t.available, available), field(t.failed, failed)].join(" · ")
+        : t.pluginUnsupportedUpdate,
+      reloadComplete: (count, targets) => [field(t.enabledScripts, count), field(t.targets, targets)].join(" · "),
+    };
+  }
+
   function formatTime(value, labels) {
     if (!value) return labels.never;
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(labels.locale === "pt" ? "pt-BR" : labels.locale);
   }
 
   function settingsCard() {
@@ -793,7 +1072,7 @@ function installSettingsHost(version) {
     const updateHeader = updateSection.querySelector('[data-codex-loader-settings="section-header"]');
     updateHeader.className += " flex-wrap";
     const updateActions = document.createElement("div");
-    updateActions.className = "flex items-center gap-2";
+    updateActions.className = "flex flex-wrap items-center gap-2";
     const checkUpdateButton = actionButton(labels.checkUpdate);
     const installUpdateButton = actionButton(labels.installUpdate);
     const cancelUpdateButton = actionButton(labels.cancelUpdate);
@@ -836,7 +1115,7 @@ function installSettingsHost(version) {
     autoUpdateTitle.textContent = labels.autoUpdate;
     const autoUpdateDetail = document.createElement("div");
     autoUpdateDetail.className = "text-xs text-secondary";
-    autoUpdateDetail.textContent = /^zh/i.test(document.documentElement.lang || "") ? "兼容更新可后台完成；需要退出安装时会等待你的确认。" : "Compatible updates run in the background. Installer updates wait for your confirmation.";
+    autoUpdateDetail.textContent = labels.autoUpdateDetail;
     autoUpdateStack.append(autoUpdateTitle, autoUpdateDetail);
     const autoUpdateToggle = document.createElement("button");
     autoUpdateToggle.type = "button";
@@ -907,10 +1186,12 @@ function installSettingsHost(version) {
     diagnosticsCard.append(targets.row, safeMode.row, lastError.row, updateChannel.row);
     diagnosticsSection.append(overviewSection, diagnosticsCard, restartSection);
 
-    root.append(updateSection, pluginsSection, diagnosticsSection, createProjectFooter());
+    const languageCard = languagePicker(labels);
+    root.append(languageCard, updateSection, pluginsSection, diagnosticsSection, createProjectFooter());
 
     function setBusy(next, message = "") {
       busy = next;
+      languageCard.querySelector("select").disabled = busy;
       feedback.textContent = message;
       for (const button of [checkPluginUpdatesButton, addArchiveButton, addGitHubButton, reloadAllButton, restartButton]) button.disabled = next || !connected;
       renderPlugins();
@@ -1800,7 +2081,7 @@ function installSettingsHost(version) {
       pagesGroup = null;
       return;
     }
-    const desired = entries.map((entry) => `${entry.id}|${entry.title}`).join("\n");
+    const desired = locale + "|" + entries.map((entry) => `${entry.id}|${entry.title}`).join("\n");
     if (existing?.dataset.fingerprint === desired) {
       pagesGroup = existing;
       return;
@@ -1809,6 +2090,7 @@ function installSettingsHost(version) {
     const group = document.createElement("div");
     group.dataset.codexLoaderSettings = "pages-group";
     group.dataset.fingerprint = desired;
+    group.lang = locale;
     group.className = "flex flex-col gap-1";
     const selectionStyle = document.createElement("style");
     selectionStyle.textContent = '[data-codex-loader-active] [data-settings-panel-slug] { background-color: transparent !important; }';
@@ -1874,14 +2156,17 @@ function installSettingsHost(version) {
     panelSurface = null;
   }
 
-  function activate(id) {
+  function activate(id, { languageChange = false } = {}) {
     const entry = combinedEntries().find((candidate) => candidate.id === id);
     if (stopped || !entry || !sidebarRoot || findSidebar() !== sidebarRoot) return;
     const content = findContentArea(sidebarRoot);
     if (!content) return;
     const surface = findNativePageSurface(content);
     if (!surface) return;
-    try { activeTeardown?.(); } catch {}
+    try {
+      if (languageChange) activeTeardown?.({ languageChange: true });
+      else activeTeardown?.();
+    } catch {}
     activeTeardown = null;
     activeId = id;
     pendingActiveId = null;
@@ -1899,6 +2184,7 @@ function installSettingsHost(version) {
       panelHost.className = template?.className || "mx-auto flex w-full flex-col max-w-3xl electron:min-w-[calc(320px*var(--codex-window-zoom))]";
       surface.appendChild(panelHost);
     }
+    panelHost.lang = locale;
     panelHost.style.cssText = "";
     panelHost.style.display = "flex";
     panelHost.innerHTML = "";
@@ -1930,10 +2216,10 @@ function installSettingsHost(version) {
     root.className = "flex flex-col gap-10";
     shell.append(headerWrap, root);
     panelHost.appendChild(shell);
-    const cleanup = entry.render(root);
+    const cleanup = entry.render(root, { locale });
     if (typeof cleanup === "function") activeTeardown = cleanup;
     applyActive();
-    if (restoredUiState?.activeId === id && Number.isFinite(restoredUiState.scrollTop)) {
+    if (!languageChange && restoredUiState?.activeId === id && Number.isFinite(restoredUiState.scrollTop)) {
       requestAnimationFrame(() => { if (panelSurface?.isConnected) panelSurface.scrollTop = restoredUiState.scrollTop; });
     }
     if (restoreHandler) sidebarRoot.removeEventListener("click", restoreHandler, true);
@@ -2024,8 +2310,22 @@ function installSettingsHost(version) {
   const host = {
     version,
     implementationRevision,
+    get locale() { return locale; },
+    get composerLabels() {
+      const { remove, showMore, showLess, savedInstructions } = loaderLabels();
+      return { remove, showMore, showLess, savedInstructions };
+    },
+    subscribeLanguage(listener) {
+      languageListeners.add(listener);
+      return () => languageListeners.delete(listener);
+    },
     start() {
       stopped = false;
+      if (!languageObserver) {
+        languageObserver = new MutationObserver(() => applyLanguage(preference));
+        languageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
+        globalThis.addEventListener?.("storage", onLanguageStored);
+      }
       if (!observer) {
         observer = new MutationObserver(scheduleSync);
         observer.observe(document.documentElement, {
@@ -2045,9 +2345,10 @@ function installSettingsHost(version) {
       const id = `${ownerId}:${page.id}`;
       const entry = { ...page, id, ownerId, manifest };
       pages.set(id, entry);
+      notifyLanguage(entry);
       scheduleSync();
       if (pendingActiveId === id) setTimeout(() => activate(id), 100);
-      return { open: () => openRegisteredPage(entry), unregister() {
+      return { get locale() { return locale; }, open: () => openRegisteredPage(entry), unregister() {
         if (openingPage?.entry === entry) openingPage.cancel();
         if (pages.get(id) !== entry) return;
         pages.delete(id); if (activeId === id) { pendingActiveId = id; restoreNative(); } scheduleSync();
@@ -2058,15 +2359,21 @@ function installSettingsHost(version) {
         throw new Error("settings section requires id, title and render(root)");
       }
       const id = `${ownerId}:${section.id}`;
-      sections.set(id, { ...section, id, ownerId, manifest });
+      const entry = { ...section, id, ownerId, manifest };
+      sections.set(id, entry);
+      notifyLanguage(entry);
       scheduleSync();
-      return { unregister() { sections.delete(id); if (activeId === `${ownerId}:sections`) restoreNative(); scheduleSync(); } };
+      return { get locale() { return locale; }, unregister() { sections.delete(id); if (activeId === `${ownerId}:sections`) restoreNative(); scheduleSync(); } };
     },
     snapshot() {
-      return { version, builtinPageCount: 1, pageCount: pages.size, sectionCount: sections.size, activeId, mounted: Boolean(pagesGroup?.isConnected) };
+      return { version, locale, languagePreference: preference, builtinPageCount: 1, pageCount: pages.size, sectionCount: sections.size, activeId, mounted: Boolean(pagesGroup?.isConnected) };
     },
     stop() {
       stopped = true; openingPage?.cancel();
+      languageObserver?.disconnect();
+      languageObserver = null;
+      globalThis.removeEventListener?.("storage", onLanguageStored);
+      languageListeners.clear();
       runtime.settingsUiState = { activeId: activeId || pendingActiveId, scrollTop: panelSurface?.scrollTop || 0 };
       observer?.disconnect();
       observer = null;

@@ -196,6 +196,30 @@ Plugins must not read `globalThis.__codexScriptLoader.activeApi` or other Loader
 
 The handle returned by `api.settings.registerPage(...)` also supports `open(): Promise<void>` on compatible hosts. Call it from an explicit user action to navigate to this plugin's registered page inside the native system settings shell. It accepts no page ID, route, selector or script. It resolves after the page mounts; an unavailable/ambiguous native entry, timeout, concurrent navigation or revoked registration rejects with a stable `SETTINGS_*` error code. Repeated opens of the same page share the pending operation. Unregistering or stopping the host revokes pending and retained handles. Older hosts may omit `open`; feature-detect it and do not claim navigation succeeded or create an undisclosed separate settings UI.
 
+### Shared interface language
+
+Loader follows the Codex interface language unless the user chooses an override in **Script-Loader → Settings → Language**. The preference is shared by windows using the same local storage. It does not change Codex’s language or the language of conversation content.
+
+Pages and sections can provide optional `titles` and `descriptions` maps. The supported keys are `zh` (Simplified Chinese), `en`, `ja`, `ko`, `es`, `fr`, `de`, and `pt` (Brazilian Portuguese). Loader looks for the current language, then English, then the original string. Keep a plain `title` for older hosts. A registration handle exposes a read-only `locale` on compatible hosts.
+
+```js
+const page = api.settings.registerPage({
+  id: "main",
+  title: "Preferences",
+  titles: { en: "Preferences", zh: "偏好设置" },
+  onLanguageChange(locale) {
+    // Called at registration and when the effective language changes.
+    // Refresh plugin controls outside the settings page here.
+  },
+  render(root, { locale = "en" } = {}) {
+    root.textContent = locale === "zh" ? "偏好设置" : "Preferences";
+    return () => root.replaceChildren();
+  },
+});
+```
+
+An open page is rendered again when the language changes. The cleanup function returned by `render` receives `{ languageChange: true }` before that remount so the plugin can retain a draft. Ordinary cleanup still runs without arguments. Call `unregister()` to stop receiving updates. Loader leaves user content and plugin-owned text untouched.
+
 ## Composer accessory, visible context and native receipts
 
 The optional `composer` permission exposes `api.composer.registerAccessory`.

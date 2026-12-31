@@ -102,6 +102,7 @@ function createSubmissionContext(adapter, pluginId) {
 function mountContextFold(view, block, summary, remove, changed) {
   if (typeof view?.setProps !== "function" || !view.props || view.nodeViews?.paragraph || view.composing) return null;
   const document = view.dom.ownerDocument;
+  const settings = globalThis.__codexScriptLoader?.settingsHost;
   const zh = /^zh/i.test(document.documentElement.lang);
   const matches = node => node.type.name === "paragraph" && node.textBetween(0, node.content.size, "", "\n") === block;
   let stopped = false;
@@ -116,9 +117,17 @@ function mountContextFold(view, block, summary, remove, changed) {
     title.textContent = summary; title.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
     title.title = summary;
     for (const button of [toggle, erase]) { button.type = "button"; button.style.cssText = "font:inherit;color:inherit;background:transparent;border:0;padding:2px 4px;cursor:pointer;white-space:nowrap"; }
-    erase.textContent = zh ? "移除" : "Remove";
+
     let expanded = false;
-    const show = value => { expanded = value; contentDOM.hidden = !value; toggle.textContent = value ? (zh ? "收起" : "Show less") : (zh ? "显示更多" : "Show more"); toggle.setAttribute("aria-expanded", String(value)); };
+    const show = value => {
+      expanded = value;
+      contentDOM.hidden = !value;
+      const labels = settings?.composerLabels;
+      erase.textContent = labels?.remove ?? (zh ? "移除" : "Remove");
+      toggle.textContent = value ? labels?.showLess ?? (zh ? "收起" : "Show less") : labels?.showMore ?? (zh ? "显示更多" : "Show more");
+      toggle.setAttribute("aria-expanded", String(value));
+    };
+    const unsubscribe = settings?.subscribeLanguage?.(() => show(expanded));
     toggle.onclick = () => { toggle.focus(); show(!expanded); changed?.(expanded); };
     erase.onclick = () => { try { remove(); } catch (error) { title.textContent = /^[A-Z_]+$/.test(error?.code) ? error.code : "CONTEXT_EDITED"; show(true); } };
     const redirectCaret = () => {
@@ -144,6 +153,7 @@ function mountContextFold(view, block, summary, remove, changed) {
       stopEvent: event => bar.contains(event.target),
       ignoreMutation: mutation => mutation.type !== "selection" && (bar.contains(mutation.target) || (mutation.type === "attributes" && mutation.target === contentDOM)),
       destroy() {
+        unsubscribe?.();
         document.removeEventListener("selectionchange", redirectCaret);
         for (const event of ["focus", "beforeinput", "compositionstart"]) view.dom.removeEventListener(event, redirectCaret, true);
       },
@@ -246,7 +256,7 @@ function isCodexChatRenderer(value) {
 function installComposerHost() {
   const runtime = globalThis.__codexScriptLoader;
   if (!runtime) return;
-  const revision = "composer-native-submission-18";
+  const revision = "composer-native-submission-19";
   if (runtime.composerHost?.revision === revision) return;
   runtime.composerHost?.stop();
   const registrations = new Map();
@@ -375,7 +385,7 @@ function installComposerHost() {
       notify,
       identity() { const active = locate(); return active?.editor === binding.editor && active.controller === binding.controller ? active.identity : null; },
       paragraphs() { const texts = []; binding.controller.view.state.doc.forEach(node => { if (node.type.name === "paragraph") texts.push(paragraphText(node)); }); return texts; },
-      restoredSummary: /^zh/i.test(document.documentElement.lang) ? "插件说明（已有草稿）" : "Saved plugin instructions",
+      restoredSummary: runtime.settingsHost?.composerLabels?.savedInstructions ?? (/^zh/i.test(document.documentElement.lang) ? "插件说明（已有草稿）" : "Saved plugin instructions"),
       count: text => positions(text).length,
       hasPrefix(prefix) { let found = false; binding.controller.view.state.doc.forEach(node => { if (node.type.name === "paragraph" && node.textContent.startsWith(prefix)) found = true; }); return found; },
       insert: text => write(null, text),
