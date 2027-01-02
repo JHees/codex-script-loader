@@ -311,18 +311,21 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         startedAt,
         lastInjectionAt);
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken, CodexLaunchOptions? launchOptions = null)
     {
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime.Token);
-        await StartManagedAsync(null, startup.Token).ConfigureAwait(false);
+        await StartManagedAsync(null, startup.Token, launchOptions).ConfigureAwait(false);
     }
 
-    private async Task<bool> StartManagedAsync(CdpEndpointIdentity? adopted, CancellationToken cancellationToken, bool onlyIfClosed = false)
+    private async Task<bool> StartManagedAsync(CdpEndpointIdentity? adopted, CancellationToken cancellationToken,
+        CodexLaunchOptions? launchOptions = null, bool onlyIfClosed = false)
     {
         await operation.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             SetState(LoaderState.Starting, null);
+            // Validate before asking an existing Codex to close. Adoption never launches a process.
+            if (adopted is null) launchOptions ??= CodexLaunchOptions.Read(paths);
             package = discoverPackage();
             if (adopted is null)
             {
@@ -359,12 +362,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
 
             var port = adopted?.Port ?? AllocateLoopbackPort();
             client = new CdpClient(port);
-            activationProcessId = adopted?.OwnerPid ?? ApplicationActivator.Activate(package,
-            [
-                "--remote-debugging-address=127.0.0.1",
-                $"--remote-debugging-port={port}",
-                $"--remote-allow-origins=http://127.0.0.1:{port}",
-            ]);
+            activationProcessId = adopted?.OwnerPid ?? ApplicationActivator.Activate(package, launchOptions!.BuildArguments(port));
             logger.Info("codex-activated", new { package.PackageFullName, package.AppUserModelId, activationProcessId, port });
 
             var targets = await WaitForTargetsAsync(client, TimeSpan.FromSeconds(120), cancellationToken).ConfigureAwait(false);
@@ -585,7 +583,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         }
     }
 
-    public async Task RestartAsync(CancellationToken cancellationToken)
+    private async Task RestartAsync(CodexLaunchOptions launchOptions, CancellationToken cancellationToken)
     {
         await StopMonitorAsync().ConfigureAwait(false);
         var closed = await CloseManagedCodexAsync(cancellationToken).ConfigureAwait(false);
@@ -596,7 +594,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         }
 
         await ResetManagedRuntimeAsync(cancellationToken).ConfigureAwait(false);
-        await StartAsync(cancellationToken).ConfigureAwait(false);
+        await StartAsync(cancellationToken, launchOptions).ConfigureAwait(false);
         logger.Info("codex-restarted", new { activationProcessId, targetCount = lastTargetCount });
     }
 
@@ -611,6 +609,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
         var deadline = startedAt + ManagedCodexLifecyclePolicy.PackageUnregisteredGracePeriod;
         var delayedReported = false;
         DateTimeOffset? closeRequestedAt = null;
+        CodexLaunchOptions? relaunchOptions = null;
         UpdatedDesktopExit? trayExit = null;
         var closeBlockedReported = false;
         while (!cancellationToken.IsCancellationRequested)
@@ -663,6 +662,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
             var upgraded = previousPackage is not null && IsPackageUpgrade(previousPackage, installed);
             if (!inheritedEndpointAlive && ManagedCodexUpdateRecoveryPolicy.ShouldTakeOver(elapsed, processes.BlockingCount, closeRequestedAt.HasValue))
             {
+                relaunchOptions = CodexLaunchOptions.Read(paths);
                 closeRequestedAt = now;
                 logger.Info("codex-update-takeover-started", new
                 {
@@ -682,7 +682,7 @@ internal sealed class LiveSupervisor : IAsyncDisposable
                 if (await WaitForApplicationExitAsync(installed, TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false))
                 {
                     await ResetManagedRuntimeAsync(cancellationToken).ConfigureAwait(false);
-                    if (await StartManagedAsync(null, cancellationToken, onlyIfClosed: true).ConfigureAwait(false))
+                    if (await StartManagedAsync(null, cancellationToken, relaunchOptions, onlyIfClosed: true).ConfigureAwait(false))
                     {
                         logger.Info("codex-update-relaunched", new { package = package?.PackageFullName, activationProcessId });
                         return true;
@@ -1098,10 +1098,12 @@ internal sealed class LiveSupervisor : IAsyncDisposable
 
         if (command == "restart_codex")
         {
+            // Report configuration errors to the caller before accepting the restart.
+            var launchOptions = CodexLaunchOptions.Read(paths);
             _ = Task.Run(async () =>
             {
                 await Task.Delay(250).ConfigureAwait(false);
-                try { await RestartAsync(CancellationToken.None).ConfigureAwait(false); }
+                try { await RestartAsync(launchOptions, CancellationToken.None).ConfigureAwait(false); }
                 catch (Exception exception) { logger.Error("restart-failed", exception); }
             });
             return new { accepted = true };

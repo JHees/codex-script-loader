@@ -13,6 +13,8 @@ public sealed record LoaderPaths(
     string PluginUpdateTransactionPath,
     string InstanceLockPath)
 {
+    public string LaunchOptionsPath => Path.Combine(DataRoot, "launch-options.json");
+
     public static LoaderPaths ForProduction()
     {
         var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
