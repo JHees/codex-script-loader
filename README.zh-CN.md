@@ -60,6 +60,18 @@ Windows 使用无控制台、无托盘图标的原生 .NET 10 后台宿主，是
 
 0.5.10 新增 **从 GitHub 安装**、已校验的同 ID 插件替换、插件附带 Skill 的一包安装，以及按操作白名单调用 renderer 插件的原生命令客户端。标准安装可沿用在线宿主更新，无需重新手工安装；启动器与接管协议保持不变。插件自动更新仍需单独开启。新增的 GitHub 安装入口仅使用公开 Release API 发现安装资产，不读取 GitHub 登录凭据。
 
+### 手动指定 Codex 用户数据目录（Windows，可选）
+
+默认关闭。如需让 Loader 在启动 Codex 时传入 `--user-data-dir`，请完全退出 Codex（包括系统托盘），新建或编辑 `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`。
+
+```json
+{
+  "userDataDir": "D:/Codex Profiles/Work"
+}
+```
+
+将示例路径换成已有目录的绝对路径，再通过 Loader 启动。要继续使用原有设置，请填写原来 `Default` 文件夹的父目录。Loader 不会迁移数据。要恢复默认，请完全退出 Codex，将文件内容改为 `{}`，再通过 Loader 启动。详见[如何查找迁移后的 MSIX 数据目录、修改配置并验证结果](docs/WINDOWS_USER_DATA_DIR.md#简体中文)。
+
 ### 从源码构建
 
 ```powershell
@@ -117,7 +129,7 @@ Loader 在启动时登记并读回本机重启端口，然后移除原生窗口�
             └─ 生命周期 supervisor ──> 注入 / 重载 / 宿主接管 / 清理
 ```
 
-生产数据位于 `%LOCALAPPDATA%\CodexScriptLoader`，包含 `config.json`、`scripts`、`quarantine`、`logs` 和 `state`。日志使用 UTF-8 JSON Lines，诊断摘要会脱敏用户路径和无关命令行。
+生产数据位于 `%LOCALAPPDATA%\CodexScriptLoader`，包含 `config.json`、可选的 `launch-options.json`、`scripts`、`quarantine`、`logs` 和 `state`。日志使用 UTF-8 JSON Lines，诊断摘要会脱敏用户路径和无关命令行。
 
 在新窗口中打开 Codex 本地聊天或 ChatGPT 项目聊天时，Loader 会在该窗口自动加载已启用的插件。[Windows 窗口识别规则](docs/ARCHITECTURE.md#windows-chat-renderers)仍排除头像浮层和全局听写窗口。恢复日志、诊断窗口和导出的诊断文本只显示目标窗口类型，省略包含项目及会话标识的页面地址。
 

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace CodexScriptLoader.Interop;
 
@@ -19,10 +20,7 @@ public static class ApplicationActivator
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(arguments);
-        if (arguments.Any(argument => argument is null || argument.IndexOfAny(['\0', '\r', '\n']) >= 0))
-        {
-            throw new ArgumentException("Activation arguments contain invalid control characters.", nameof(arguments));
-        }
+        var commandLine = BuildCommandLine(arguments);
 
         var type = Type.GetTypeFromCLSID(ActivationManagerClassId, throwOnError: true)
             ?? throw new InvalidOperationException("Application Activation Manager is unavailable.");
@@ -32,7 +30,6 @@ public static class ApplicationActivator
         {
             var manager = (IApplicationActivationManager)instance;
             _ = CoAllowSetForegroundWindow(instance, IntPtr.Zero);
-            var commandLine = string.Join(' ', arguments.Select(QuoteArgument));
             var hresult = manager.ActivateApplication(
                 package.AppUserModelId,
                 commandLine,
@@ -55,6 +52,15 @@ public static class ApplicationActivator
         }
     }
 
+    internal static string BuildCommandLine(IReadOnlyList<string> arguments)
+    {
+        if (arguments.Any(argument => argument is null || argument.IndexOfAny(['\0', '\r', '\n']) >= 0))
+        {
+            throw new ArgumentException("Activation arguments contain invalid control characters.", nameof(arguments));
+        }
+        return string.Join(' ', arguments.Select(QuoteArgument));
+    }
+
     private static string QuoteArgument(string value)
     {
         if (value.Length > 0 && value.All(character => !char.IsWhiteSpace(character) && character != '"'))
@@ -62,7 +68,16 @@ public static class ApplicationActivator
             return value;
         }
 
-        return $"\"{value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
+        // Windows only doubles backslashes immediately before a quote, including the closing quote.
+        var quoted = new StringBuilder(value.Length + 2).Append('"');
+        var backslashes = 0;
+        foreach (var character in value)
+        {
+            if (character == '"') quoted.Append('\\', backslashes + 1);
+            quoted.Append(character);
+            backslashes = character == '\\' ? backslashes + 1 : 0;
+        }
+        return quoted.Append('\\', backslashes).Append('"').ToString();
     }
 
     [DllImport("ole32.dll")]

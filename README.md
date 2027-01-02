@@ -67,6 +67,18 @@ host update; launcher/handoff protocols are unchanged. Plugin automatic updates
 remain opt-in. The new GitHub installation entry uses the public Releases API
 only to discover package assets and does not read GitHub credentials.
 
+### Optional Codex user data directory (Windows)
+
+This option is off by default. To have Loader pass `--user-data-dir` to Codex, quit Codex completely (including the system tray) and create or edit `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`.
+
+```json
+{
+  "userDataDir": "D:/Codex Profiles/Work"
+}
+```
+
+Replace the example with an absolute path to an existing directory and start Codex through Loader. To keep your settings, choose the folder containing your original `Default` directory. Loader does not migrate data. To restore the default, quit Codex completely, save `{}` in the file and launch through Loader again. See [how to locate a moved MSIX profile, change the path and verify it](docs/WINDOWS_USER_DATA_DIR.md#english).
+
 ### Build from source
 
 ```powershell
@@ -137,6 +149,7 @@ Production data lives under:
 ```text
 %LOCALAPPDATA%\CodexScriptLoader\
 ├── config.json
+├── launch-options.json    (optional)
 ├── update-preferences.json
 ├── scripts\
 ├── quarantine\
