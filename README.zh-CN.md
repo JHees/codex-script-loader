@@ -60,6 +60,23 @@ Windows 使用无控制台、无托盘图标的原生 .NET 10 后台宿主，是
 
 0.5.10 新增 **从 GitHub 安装**、已校验的同 ID 插件替换、插件附带 Skill 的一包安装，以及按操作白名单调用 renderer 插件的原生命令客户端。标准安装可沿用在线宿主更新，无需重新手工安装；启动器与接管协议保持不变。插件自动更新仍需单独开启。新增的 GitHub 安装入口仅使用公开 Release API 发现安装资产，不读取 GitHub 登录凭据。
 
+### 手动指定 Codex 用户数据目录（Windows，可选）
+
+Windows 版 Loader 默认沿用 Codex 的 Chromium 用户数据目录。如需继续使用已有配置，请先确认用户数据**根目录**（即 `Default` 的父目录）。如果迁移过 MSIX 应用，请填写原有数据的实际存储路径。选择空目录后，原有设置可能不再显示。Loader 不会自动查找、创建或迁移用户数据目录。
+
+1. 完全退出 Codex，包括系统托盘中的进程。
+2. 在 `config.json` 旁新建 `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`。将示例替换为已有目录的绝对路径。JSON 中可使用正斜杠，也可将每个反斜杠写成两个。
+
+   ```json
+   {
+     "userDataDir": "D:/Codex Profiles/Work"
+   }
+   ```
+
+3. 通过 Loader 启动 Codex。Loader 主动启动或执行 **Restart Codex** 时会传入 `--user-data-dir`。接回已运行的进程无法更改其目录。Codex 在更新期间自行重启时可能不会保留该参数。
+
+JSON 或路径无效时，Loader 会报错并停止本次启动。如需恢复默认行为，请删除 `launch-options.json` 或将内容改为 `{}`，再完全退出 Codex 并通过 Loader 重新启动。省略 `userDataDir`、设为 `null` 或留空也会使用默认目录。
+
 ### 从源码构建
 
 ```powershell
