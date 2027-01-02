@@ -62,20 +62,15 @@ Windows 使用无控制台、无托盘图标的原生 .NET 10 后台宿主，是
 
 ### 手动指定 Codex 用户数据目录（Windows，可选）
 
-Windows 版 Loader 默认沿用 Codex 的 Chromium 用户数据目录。如需继续使用已有配置，请先确认用户数据**根目录**（即 `Default` 的父目录）。如果迁移过 MSIX 应用，请填写原有数据的实际存储路径。选择空目录后，原有设置可能不再显示。Loader 不会自动查找、创建或迁移用户数据目录。
+默认关闭。如需让 Loader 在启动 Codex 时传入 `--user-data-dir`，请完全退出 Codex（包括系统托盘），新建或编辑 `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`。
 
-1. 完全退出 Codex，包括系统托盘中的进程。
-2. 在 `config.json` 旁新建 `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`。将示例替换为已有目录的绝对路径。JSON 中可使用正斜杠，也可将每个反斜杠写成两个。
+```json
+{
+  "userDataDir": "D:/Codex Profiles/Work"
+}
+```
 
-   ```json
-   {
-     "userDataDir": "D:/Codex Profiles/Work"
-   }
-   ```
-
-3. 通过 Loader 启动 Codex。Loader 主动启动或执行 **Restart Codex** 时会传入 `--user-data-dir`。接回已运行的进程无法更改其目录。Codex 在更新期间自行重启时可能不会保留该参数。
-
-JSON 或路径无效时，Loader 会报错并停止本次启动。如需恢复默认行为，请删除 `launch-options.json` 或将内容改为 `{}`，再完全退出 Codex 并通过 Loader 重新启动。省略 `userDataDir`、设为 `null` 或留空也会使用默认目录。
+将示例路径换成已有目录的绝对路径，再通过 Loader 启动。要继续使用原有设置，请填写原来 `Default` 文件夹的父目录。Loader 不会迁移数据。要恢复默认，请完全退出 Codex，将文件内容改为 `{}`，再通过 Loader 启动。详见[如何查找迁移后的 MSIX 数据目录、修改配置并验证结果](docs/WINDOWS_USER_DATA_DIR.md#简体中文)。
 
 ### 从源码构建
 
@@ -134,7 +129,7 @@ Loader 在启动时登记并读回本机重启端口，然后移除原生窗口�
             └─ 生命周期 supervisor ──> 注入 / 重载 / 宿主接管 / 清理
 ```
 
-生产数据位于 `%LOCALAPPDATA%\CodexScriptLoader`，包含 `config.json`、`scripts`、`quarantine`、`logs` 和 `state`。日志使用 UTF-8 JSON Lines，诊断摘要会脱敏用户路径和无关命令行。
+生产数据位于 `%LOCALAPPDATA%\CodexScriptLoader`，包含 `config.json`、可选的 `launch-options.json`、`scripts`、`quarantine`、`logs` 和 `state`。日志使用 UTF-8 JSON Lines，诊断摘要会脱敏用户路径和无关命令行。
 
 在新窗口中打开 Codex 本地聊天或 ChatGPT 项目聊天时，Loader 会在该窗口自动加载已启用的插件。[Windows 窗口识别规则](docs/ARCHITECTURE.md#windows-chat-renderers)仍排除头像浮层和全局听写窗口。恢复日志、诊断窗口和导出的诊断文本只显示目标窗口类型，省略包含项目及会话标识的页面地址。
 

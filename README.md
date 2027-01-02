@@ -69,20 +69,15 @@ only to discover package assets and does not read GitHub credentials.
 
 ### Optional Codex user data directory (Windows)
 
-The Windows Loader uses Codex's default Chromium user data directory unless you specify one. To reuse an existing profile, identify its user data **root** (the folder containing `Default`). For a moved MSIX installation, use the actual path to that data. Choosing an empty directory can make existing settings appear missing. Loader does not locate, create or migrate profiles.
+This option is off by default. To have Loader pass `--user-data-dir` to Codex, quit Codex completely (including the system tray) and create or edit `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json`.
 
-1. Quit Codex completely, including the system tray.
-2. Create `%LOCALAPPDATA%\CodexScriptLoader\launch-options.json` next to `config.json`. Replace this example with an absolute path to an existing directory. Use forward slashes or double each backslash in JSON.
+```json
+{
+  "userDataDir": "D:/Codex Profiles/Work"
+}
+```
 
-   ```json
-   {
-     "userDataDir": "D:/Codex Profiles/Work"
-   }
-   ```
-
-3. Start Codex through Loader. Loader passes `--user-data-dir` on launches it initiates, including **Restart Codex**. Reconnecting to a running process cannot change its directory. Codex may restart itself during an update without retaining this argument.
-
-Invalid JSON or an invalid path stops the launch with an error. To restore the default, remove `launch-options.json` or replace its contents with `{}`, then fully quit and relaunch through Loader. A missing, `null` or blank `userDataDir` also uses the default.
+Replace the example with an absolute path to an existing directory and start Codex through Loader. To keep your settings, choose the folder containing your original `Default` directory. Loader does not migrate data. To restore the default, quit Codex completely, save `{}` in the file and launch through Loader again. See [how to locate a moved MSIX profile, change the path and verify it](docs/WINDOWS_USER_DATA_DIR.md#english).
 
 ### Build from source
 
@@ -154,6 +149,7 @@ Production data lives under:
 ```text
 %LOCALAPPDATA%\CodexScriptLoader\
 ├── config.json
+├── launch-options.json    (optional)
 ├── update-preferences.json
 ├── scripts\
 ├── quarantine\
