@@ -22,6 +22,7 @@ internal static partial class Program
         var testRoot = Path.Combine(Path.GetTempPath(), $"codex-loader-tests-{Guid.NewGuid():N}");
         try
         {
+            await TestCodexLaunchOptionsAsync(testRoot);
             await TestRuntimeRegressionsAsync(testRoot);
             await TestGitHubPluginInstallAsync(testRoot);
             await TestHostCommandReloadAsync(testRoot);
